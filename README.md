@@ -92,6 +92,39 @@ sudo systemctl daemon-reload && sudo systemctl enable --now rmkt
 journalctl -u rmkt -f
 ```
 
+## Dashboard (Vue 3)
+
+Dashboard web untuk memantau dan mengendalikan mesin ini:
+
+- **Ringkasan:** jumlah konten terbit, konten yang perlu dicek, lead menunggu, balasan hari ini,
+  grafik konten terbit 14 hari, status login X/TikTok, dan tombol untuk menjalankan job sekarang.
+- **Konten:** daftar semua konten dengan filter. Klik satu baris untuk melihat dan mengedit artikel,
+  thread X, atau skrip TikTok (dengan pratinjau video). Setiap simpan diperiksa ulang oleh pemeriksa
+  otomatis. Ada tombol Setujui, Terbitkan sekarang, dan Buang.
+- **Lead:** draft balasan bisa diedit lalu dikirim atau dilewati.
+- **Pengaturan:** nilai `.env` yang tidak rahasia dan warna brand.
+
+Pemasangan di server (butuh Node.js 20+ untuk build):
+
+```bash
+cd /opt/rutinvestasi-marketing/dashboard
+sudo -u rmkt npm ci
+sudo -u rmkt npm run build
+```
+
+Isi `DASHBOARD_TOKEN` di `.env` (buat dengan `openssl rand -hex 32`), lalu:
+
+```bash
+sudo cp deploy/rmkt-dashboard.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now rmkt-dashboard
+```
+
+Dashboard mendengar di `127.0.0.1:8080`. Buka ke internet hanya lewat reverse proxy HTTPS, misalnya
+Caddy (`deploy/Caddyfile.example`). Login memakai `DASHBOARD_TOKEN`.
+
+Pengembangan lokal: jalankan `rmkt dashboard`, lalu `npm run dev` di folder `dashboard/`
+(Vite mem-proxy `/api` ke port 8080).
+
 ## Perintah
 
 | Perintah | Fungsi |
@@ -101,6 +134,7 @@ journalctl -u rmkt -f
 | `rmkt generate [--day YYYY-MM-DD]` | Buat konten sekarang |
 | `rmkt publish [--day ...]` | Terbitkan konten berstatus approved |
 | `rmkt status [--day ...]` | Lihat status konten |
+| `rmkt dashboard [--host --port]` | Jalankan dashboard web + API |
 | `rmkt brand` | Unduh dan cek aset brand |
 | `rmkt video [--day ...]` | Render ulang video |
 | `rmkt scan mentions\|search` | Jalankan lead hunter sekali |

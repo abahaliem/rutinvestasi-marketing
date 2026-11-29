@@ -83,18 +83,27 @@ def publish_one(db: DB, row) -> str:
     raise ValueError(ch)
 
 
+def publish_row(db: DB, row) -> str:
+    """Terbitkan satu baris konten dan perbarui statusnya. Melempar ulang bila gagal."""
+    try:
+        ext = publish_one(db, row)
+    except Exception as e:
+        log.exception("publish %s gagal", row["channel"])
+        db.update_content(row["id"], status="failed", error=str(e)[:500])
+        telegram.send(f"❌ Gagal terbit {row['channel']} {row['day']}: {str(e)[:300]}")
+        raise
+    db.update_content(row["id"], status="published", external_id=ext, error=None)
+    return ext
+
+
 def run_publish(db: DB, day: date | None = None) -> None:
     day = day or today()
     done = []
     for row in db.content_for_day(day.isoformat(), status="approved"):
         try:
-            ext = publish_one(db, row)
-            db.update_content(row["id"], status="published", external_id=ext, error=None)
-            done.append(f"{row['channel']}: {ext}")
-        except Exception as e:
-            log.exception("publish %s gagal", row["channel"])
-            db.update_content(row["id"], status="failed", error=str(e)[:500])
-            telegram.send(f"❌ Gagal terbit {row['channel']} {row['day']}: {str(e)[:300]}")
+            done.append(f"{row['channel']}: {publish_row(db, row)}")
+        except Exception:
+            continue
     if done:
         telegram.send("📣 Terbit hari ini:\n" + "\n".join(done))
 

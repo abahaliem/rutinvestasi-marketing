@@ -1,0 +1,22 @@
+[Unit]
+Description=Rutinvestasi marketing dashboard (API + Vue)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rmkt
+WorkingDirectory=/opt/rutinvestasi-marketing
+EnvironmentFile=/opt/rutinvestasi-marketing/.env
+# Hanya mendengar di localhost; buka ke internet lewat reverse proxy HTTPS.
+ExecStart=/opt/rutinvestasi-marketing/.venv/bin/rmkt dashboard --host 127.0.0.1 --port 8080
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/rutinvestasi-marketing/data /opt/rutinvestasi-marketing/output
+
+[Install]
+WantedBy=multi-user.target

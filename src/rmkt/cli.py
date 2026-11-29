@@ -1,4 +1,4 @@
-"""Perintah: rmkt <run|auth|generate|publish|scan|status|brand|video>."""
+"""Perintah: rmkt <run|auth|generate|publish|scan|status|dashboard|brand|video>."""
 from __future__ import annotations
 
 import argparse
@@ -24,6 +24,9 @@ def main(argv: list[str] | None = None) -> None:
     sc.add_argument("what", choices=["mentions", "search"])
     st = sub.add_parser("status", help="lihat status konten hari ini")
     st.add_argument("--day", type=date.fromisoformat)
+    dsh = sub.add_parser("dashboard", help="jalankan dashboard web + API")
+    dsh.add_argument("--host", default="127.0.0.1")
+    dsh.add_argument("--port", type=int, default=8080)
     sub.add_parser("brand", help="unduh/cek aset brand (warna, logo, font Poppins)")
     v = sub.add_parser("video", help="render ulang video dari konten tiktok")
     v.add_argument("--day", type=date.fromisoformat)
@@ -56,6 +59,9 @@ def main(argv: list[str] | None = None) -> None:
             print(f"{r['channel']:9} {r['status']:10} {r['topic']}  {r['external_id'] or ''} {r['error'] or ''}")
             for i in json.loads(r["issues"]):
                 print(f"          - {i}")
+    elif args.cmd == "dashboard":
+        from .web.api import serve
+        serve(args.host, args.port)
     elif args.cmd == "brand":
         from .brand import get_brand
         b = get_brand()

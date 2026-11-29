@@ -48,6 +48,9 @@ class Settings(BaseSettings):
 
     tts_voice: str = "id-ID-GadisNeural"
 
+    # Dashboard web (Vue 3). Token panjang acak, mis. `openssl rand -hex 32`.
+    dashboard_token: str = ""
+
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.tz_name)

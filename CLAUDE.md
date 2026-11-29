@@ -34,6 +34,13 @@ server; lihat README.md.
 - Akun resmi tidak boleh berpura-pura sebagai pengguna biasa.
 - Video TikTok ditandai `is_aigc`.
 
+## Dashboard
+
+- Frontend Vue 3 + Vite + TypeScript di `dashboard/`, API FastAPI di `src/rmkt/web/api.py`.
+- Warna di `dashboard/src/style.css` harus sama dengan brand resmi (lihat bagian Brand visual).
+- Status selalu ikon + label, bukan warna saja. Rupiah tetap ditulis penuh.
+- Semua endpoint `/api` (kecuali brand) wajib token; jangan mengirim nilai rahasia `.env` ke frontend.
+
 ## Keamanan
 
 - `.env`, `data/` (berisi token OAuth), dan `output/` tidak pernah di-commit.
@@ -41,4 +48,4 @@ server; lihat README.md.
 
 ## Tes
 
-`.venv/bin/pytest`
+`.venv/bin/pytest` dan `cd dashboard && npm run build` (termasuk cek tipe).

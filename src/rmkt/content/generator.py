@@ -83,20 +83,41 @@ def build_prompt(pillar: str, topic: str, headlines: str) -> str:
     )
 
 
+def check_channel(channel: str, payload: dict) -> list[str]:
+    """Periksa satu kanal (dipakai juga saat konten diedit dari dashboard)."""
+    if channel == "article":
+        issues = guardrails.check_text(
+            f"{payload['title']}\n{payload['meta_description']}\n{payload['markdown']}")
+        if guardrails.DISCLAIMER not in payload["markdown"]:
+            issues.append("disclaimer tidak ada di artikel")
+        return issues
+    if channel == "x_thread":
+        posts = payload["posts"]
+        issues = guardrails.check_text("\n".join(posts)) + guardrails.check_x_posts(posts)
+        if not 3 <= len(posts) <= 12:
+            issues.append(f"jumlah post thread tidak wajar: {len(posts)}")
+        return issues
+    if channel == "tiktok":
+        scenes = payload["scenes"]
+        text = "\n".join([payload["hook"], payload["caption"],
+                          *[sc["narration"] + "\n" + sc["on_screen_text"] for sc in scenes]])
+        issues = guardrails.check_text(text)
+        if not scenes:
+            issues.append("skrip tanpa adegan")
+        return issues
+    raise ValueError(channel)
+
+
+def pack_payloads(pack: ContentPack) -> dict[str, dict]:
+    return {
+        "article": pack.article.model_dump(),
+        "x_thread": {"posts": pack.x_thread},
+        "tiktok": pack.tiktok.model_dump(),
+    }
+
+
 def check_pack(pack: ContentPack) -> dict[str, list[str]]:
-    a = pack.article
-    article_issues = guardrails.check_text(f"{a.title}\n{a.meta_description}\n{a.markdown}")
-    if guardrails.DISCLAIMER not in a.markdown:
-        article_issues.append("disclaimer tidak ada di artikel")
-    thread_issues = guardrails.check_text("\n".join(pack.x_thread)) + guardrails.check_x_posts(pack.x_thread)
-    if not 3 <= len(pack.x_thread) <= 12:
-        thread_issues.append(f"jumlah post thread tidak wajar: {len(pack.x_thread)}")
-    t = pack.tiktok
-    tiktok_text = "\n".join([t.hook, t.caption, *[s.narration + "\n" + s.on_screen_text for s in t.scenes]])
-    tiktok_issues = guardrails.check_text(tiktok_text)
-    if not t.scenes:
-        tiktok_issues.append("skrip tanpa adegan")
-    return {"article": article_issues, "x_thread": thread_issues, "tiktok": tiktok_issues}
+    return {ch: check_channel(ch, p) for ch, p in pack_payloads(pack).items()}
 
 
 def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
@@ -122,11 +143,7 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
 
     s = get_settings()
     ids = []
-    payloads = {
-        "article": pack.article.model_dump(),
-        "x_thread": {"posts": pack.x_thread},
-        "tiktok": pack.tiktok.model_dump(),
-    }
+    payloads = pack_payloads(pack)
     for channel, payload in payloads.items():
         ch_issues = issues.get(channel, [])
         if ch_issues:
