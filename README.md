@@ -24,6 +24,13 @@ Semua laporan, peringatan, dan tombol persetujuan masuk ke satu bot Telegram.
 | Balas orang asing hasil pencarian | Tidak, perlu tap "Kirim" di Telegram | Aturan otomasi X melarang balasan otomatis ke orang yang tidak berinteraksi dengan akun kita; risikonya akun dibatasi atau di-suspend |
 | Login | Sekali saja, lewat OAuth resmi | Setelah itu token diperbarui otomatis. Password tidak disimpan, dan login lewat browser otomatis memicu deteksi bot |
 
+## Brand
+
+Video memakai identitas resmi Rutinvestasi: logo, ungu `#6D3BD6`, emas `#F4B63F`, gradien ungu dari
+ikon resmi, dan font Poppins. Warna dan logo diambil otomatis dari `rutinvestasi.com/api/v1/config`
+(sumber yang sama dengan web dan aplikasi), font dari Google Fonts, lalu disimpan di `data/brand/`.
+Cek dengan `rmkt brand`.
+
 ## Pilih penyedia AI
 
 Diatur di `.env`, tidak harus Claude:
@@ -94,6 +101,7 @@ journalctl -u rmkt -f
 | `rmkt generate [--day YYYY-MM-DD]` | Buat konten sekarang |
 | `rmkt publish [--day ...]` | Terbitkan konten berstatus approved |
 | `rmkt status [--day ...]` | Lihat status konten |
+| `rmkt brand` | Unduh dan cek aset brand |
 | `rmkt video [--day ...]` | Render ulang video |
 | `rmkt scan mentions\|search` | Jalankan lead hunter sekali |
 

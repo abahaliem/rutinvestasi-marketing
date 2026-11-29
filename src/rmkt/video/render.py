@@ -8,22 +8,20 @@ from __future__ import annotations
 import asyncio
 import logging
 import subprocess
-import textwrap
 from pathlib import Path
 
 import edge_tts
 from PIL import Image, ImageDraw, ImageFont
 
+from ..brand import get_brand, hex_rgb
 from ..config import get_settings
 
 log = logging.getLogger(__name__)
 
 W, H = 1080, 1920
-BG = (14, 52, 46)        # hijau tua
-ACCENT = (247, 197, 72)  # kuning
-FG = (255, 255, 255)
-FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+MARGIN = 96
+# Zona aman TikTok: hindari ~250 px atas dan ~420 px bawah (tombol & caption).
+SAFE_TOP, SAFE_BOTTOM = 250, H - 420
 
 
 def _font(path: str, size: int) -> ImageFont.FreeTypeFont:
@@ -33,25 +31,66 @@ def _font(path: str, size: int) -> ImageFont.FreeTypeFont:
         return ImageFont.load_default(size)
 
 
-def render_card(text: str, out: Path, *, index: int, total: int, brand: str) -> None:
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    big = _font(FONT_BOLD, 96)
-    small = _font(FONT_REG, 40)
+def _gradient(top: tuple[int, int, int], bottom: tuple[int, int, int]) -> Image.Image:
+    """Gradien vertikal, sama arah dengan ikon ungu resmi (gelap di atas)."""
+    col = Image.new("RGB", (1, H))
+    for y in range(H):
+        t = y / (H - 1)
+        col.putpixel((0, y), tuple(int(a + (b - a) * t) for a, b in zip(top, bottom)))
+    return col.resize((W, H))
 
-    lines = textwrap.wrap(text, width=16) or [""]
-    line_h = 120
-    y = (H - line_h * len(lines)) // 2
+
+def _wrap(d: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_w: int) -> list[str]:
+    lines: list[str] = []
+    for word in text.split():
+        if lines and d.textlength(lines[-1] + " " + word, font=font) <= max_w:
+            lines[-1] += " " + word
+        else:
+            lines.append(word)
+    return lines or [""]
+
+
+def render_card(text: str, out: Path, *, index: int, total: int, brand: str) -> None:
+    b = get_brand()
+    primary, accent = hex_rgb(b.primary), hex_rgb(b.accent)
+    img = _gradient(hex_rgb(b.primary_deep), primary)
+    d = ImageDraw.Draw(img)
+
+    # Logo resmi di atas, tengah.
+    logo_bottom = SAFE_TOP
+    if b.logo_png:
+        logo = Image.open(b.logo_png).convert("RGBA")
+        logo.thumbnail((150, 150))
+        img.paste(logo, ((W - logo.width) // 2, SAFE_TOP - 90), logo)
+        logo_bottom = SAFE_TOP - 90 + logo.height
+
+    # Judul adegan: Poppins Bold putih, ukuran turun bila teks panjang.
+    size = 104
+    while True:
+        big = _font(b.font("bold"), size)
+        lines = _wrap(d, text, big, W - 2 * MARGIN)
+        if len(lines) <= 5 or size <= 64:
+            break
+        size -= 8
+    line_h = int(size * 1.28)
+    block_h = line_h * len(lines)
+    y = logo_bottom + ((SAFE_BOTTOM - logo_bottom) - block_h) // 2
     for line in lines:
         w = d.textlength(line, font=big)
-        d.text(((W - w) / 2, y), line, font=big, fill=FG)
+        d.text(((W - w) / 2, y), line, font=big, fill=(255, 255, 255))
         y += line_h
 
-    # progress bar & brand
-    bar_w = int(W * (index + 1) / total)
-    d.rectangle([0, 0, bar_w, 14], fill=ACCENT)
+    # Garis emas di bawah judul, mengikuti garis emas di logo.
+    d.rounded_rectangle([(W - 160) // 2, y + 28, (W + 160) // 2, y + 44], radius=8, fill=accent)
+
+    # Progres adegan (emas) di paling atas.
+    d.rectangle([0, 0, W, 12], fill=hex_rgb(b.primary_deep))
+    d.rectangle([0, 0, int(W * (index + 1) / total), 12], fill=accent)
+
+    # Alamat situs, Poppins SemiBold emas, di atas zona caption.
+    small = _font(b.font("semibold"), 44)
     bw = d.textlength(brand, font=small)
-    d.text(((W - bw) / 2, H - 200), brand, font=small, fill=ACCENT)
+    d.text(((W - bw) / 2, SAFE_BOTTOM + 40), brand, font=small, fill=accent)
     img.save(out)
 
 

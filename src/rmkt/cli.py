@@ -1,4 +1,4 @@
-"""Perintah: rmkt <run|auth|generate|publish|scan|status|video>."""
+"""Perintah: rmkt <run|auth|generate|publish|scan|status|brand|video>."""
 from __future__ import annotations
 
 import argparse
@@ -24,6 +24,7 @@ def main(argv: list[str] | None = None) -> None:
     sc.add_argument("what", choices=["mentions", "search"])
     st = sub.add_parser("status", help="lihat status konten hari ini")
     st.add_argument("--day", type=date.fromisoformat)
+    sub.add_parser("brand", help="unduh/cek aset brand (warna, logo, font Poppins)")
     v = sub.add_parser("video", help="render ulang video dari konten tiktok")
     v.add_argument("--day", type=date.fromisoformat)
     args = p.parse_args(argv)
@@ -55,6 +56,13 @@ def main(argv: list[str] | None = None) -> None:
             print(f"{r['channel']:9} {r['status']:10} {r['topic']}  {r['external_id'] or ''} {r['error'] or ''}")
             for i in json.loads(r["issues"]):
                 print(f"          - {i}")
+    elif args.cmd == "brand":
+        from .brand import get_brand
+        b = get_brand()
+        print(f"{b.name}: primary {b.primary}, aksen {b.accent}, gradien {b.primary_deep}->{b.primary}")
+        print(f"logo: {b.logo_png or 'TIDAK ADA'}")
+        for w in ("regular", "medium", "semibold", "bold"):
+            print(f"font {w}: {b.font(w)}")
     elif args.cmd == "video":
         from .pipeline import today, video_path
         from .video.render import render_video

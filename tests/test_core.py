@@ -123,3 +123,20 @@ def test_openai_compatible_retries_until_valid(monkeypatch):
     out = llm.generate("sys", "prompt", Out, model="any-model")
     assert out.answer == "ok"
     assert len(calls) == 2 and calls[1]["messages"][-1]["role"] == "user"
+
+
+# ---------------- brand ----------------
+
+def test_brand_falls_back_to_official_defaults_offline(monkeypatch):
+    from rmkt import brand
+
+    def boom(*a, **k):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(brand.httpx, "get", boom)
+    brand.get_brand.cache_clear()
+    b = brand.get_brand()
+    assert (b.primary, b.accent) == ("#6D3BD6", "#F4B63F")
+    assert b.logo_png is None and b.font("bold") == brand.FALLBACK_FONT
+    assert brand.hex_rgb("#6D3BD6") == (0x6D, 0x3B, 0xD6)
+    brand.get_brand.cache_clear()

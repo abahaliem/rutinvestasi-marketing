@@ -17,6 +17,14 @@ server; lihat README.md.
 - Edukasi, bukan nasihat investasi: tanpa ajakan beli/jual efek tertentu, tanpa janji untung.
 - Artikel wajib memuat disclaimer `guardrails.DISCLAIMER`.
 
+## Brand visual
+
+- Semua materi visual memakai brand resmi dari `src/rmkt/brand.py`: ungu `#6D3BD6`, emas `#F4B63F`,
+  gradien ungu `#2A1270` -> `#6D3BD6` (dari ikon resmi), navy `#1F2E45`, font **Poppins**.
+- Warna dan logo diambil dari `GET https://rutinvestasi.com/api/v1/config` -> `brand` (sumber yang
+  sama dengan web dan mobile). Jangan menulis kode warna atau path font langsung di modul lain.
+- Emas tidak dipakai untuk teks kecil di atas putih (kontras rendah).
+
 ## Aturan otomasi platform (jangan dilonggarkan)
 
 - Posting hanya lewat API resmi dengan OAuth. Jangan menambahkan login otomatis lewat browser,
