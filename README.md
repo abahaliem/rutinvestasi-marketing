@@ -57,6 +57,39 @@ Catatan suara video: `edge-tts` memakai layanan suara Microsoft Edge yang tidak 
 Bila suatu saat berhenti bekerja, ganti fungsi `_tts` di `src/rmkt/video/render.py` dengan TTS
 berbayar (mis. Google Cloud Text-to-Speech).
 
+## Menjalankan di komputer lokal (Windows)
+
+Untuk mencoba dulu sebelum pasang di server. Butuh Python 3.11+, Node.js 20+, Git, dan ffmpeg:
+
+```powershell
+winget install Python.Python.3.12 OpenJS.NodeJS.LTS Git.Git Gyan.FFmpeg
+```
+
+Tutup lalu buka lagi PowerShell, kemudian:
+
+```powershell
+git clone https://github.com/abahaliem/rutinvestasi-marketing.git
+cd rutinvestasi-marketing
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+copy .env.example .env
+```
+
+Isi `.env` (minimal `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, dan `DASHBOARD_TOKEN`). Untuk uji coba,
+set `CONTENT_AUTO_PUBLISH=false` supaya tidak ada yang terbit tanpa persetujuan. Lalu:
+
+```powershell
+cd dashboard; npm ci; npm run build; cd ..
+rmkt brand
+rmkt generate
+rmkt status
+rmkt dashboard
+```
+
+Buka http://127.0.0.1:8080 dan masuk dengan `DASHBOARD_TOKEN`. Video hasil uji ada di `output\videos\`,
+artikel di `output\articles\`. Untuk menjalankan semua jadwal: `rmkt run` (biarkan jendela terbuka).
+
 ## Pemasangan di server
 
 ```bash

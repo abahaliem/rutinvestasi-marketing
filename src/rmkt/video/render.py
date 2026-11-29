@@ -135,7 +135,8 @@ def render_video(script: dict, out_path: Path) -> Path:
         segments.append(seg)
 
     listing = work / "list.txt"
-    listing.write_text("".join(f"file '{p.resolve()}'\n" for p in segments))
+    # as_posix(): ffmpeg concat membaca "\" sebagai escape, jadi path Windows pakai "/".
+    listing.write_text("".join(f"file '{p.resolve().as_posix()}'\n" for p in segments), encoding="utf-8")
     _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy",
           "-movflags", "+faststart", str(out_path)])
     log.info("video siap %s (%.1f detik)", out_path, _duration(out_path))
