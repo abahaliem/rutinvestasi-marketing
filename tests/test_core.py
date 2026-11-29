@@ -1,0 +1,125 @@
+import json
+from datetime import date
+
+import httpx
+import pytest
+
+from rmkt import guardrails, llm
+from rmkt.config import get_settings
+from rmkt.content import generator, topics
+from rmkt.db import DB
+
+
+@pytest.fixture(autouse=True)
+def _env(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out"))
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+# ---------------- guardrails ----------------
+
+def test_format_rupiah():
+    assert guardrails.format_rupiah(1234567) == "Rp. 1.234.567"
+    assert guardrails.format_rupiah(0) == "Rp. 0"
+    assert guardrails.format_rupiah(-5000) == "-Rp. 5.000"
+
+
+@pytest.mark.parametrize("text", [
+    "modal cuma 10 juta", "Rp 5rb per hari", "Rp1.000.000", "naik 2 jt", "aset 1,5 M",
+    "cek net worth kamu", "saham ini pasti untung", "Beli BBCA sekarang", "auto cuan bro",
+])
+def test_check_text_flags(text):
+    assert guardrails.check_text(text), text
+
+
+@pytest.mark.parametrize("text", [
+    "Mulai dari Rp. 100.000 per bulan sudah cukup.",
+    "Hitung nilai aset kamu setiap bulan.",
+    "IHSG ditutup menguat 0,5% hari ini menurut CNBC Indonesia.",
+    "Diversifikasi membantu mengurangi risiko, bukan menghilangkannya.",
+])
+def test_check_text_clean(text):
+    assert guardrails.check_text(text) == []
+
+
+def test_x_length_counts_urls_as_23():
+    assert guardrails.x_length("a https://rutinvestasi.com/blog/very/long/path") == 2 + 23
+    assert guardrails.check_x_posts(["x" * 281])
+
+
+# ---------------- topics & db ----------------
+
+def test_pick_topic_skips_used():
+    d = date(2026, 12, 1)
+    p1, t1 = topics.pick_topic(d, set())
+    p2, t2 = topics.pick_topic(d, {t1})
+    assert t1 != t2
+
+
+def test_db_content_and_leads(tmp_path):
+    db = DB(tmp_path / "t.db")
+    cid = db.upsert_content("2026-12-01", "x_thread", "topik", {"posts": ["a"]}, "approved", [])
+    assert db.content_for_day("2026-12-01", "approved")[0]["id"] == cid
+    db.update_content(cid, status="published", external_id="123")
+    assert db.content(cid)["status"] == "published"
+
+    lid = db.add_lead("x", "999", "mention", "u", "budi", "halo")
+    assert lid and db.add_lead("x", "999", "mention", "u", "budi", "halo") is None
+    db.update_lead(lid, status="replied")
+    assert "budi" in db.replied_authors_since("x", "2000-01-01")
+    assert db.incr_daily("x_reply", "d") == 1 and db.daily_count("x_reply", "d") == 1
+
+
+# ---------------- generator checks ----------------
+
+def _pack(markdown_extra="", thread=None):
+    return generator.ContentPack(
+        article=generator.Article(
+            title="Kenapa investasi perlu dicatat", slug="kenapa-investasi-perlu-dicatat",
+            meta_description="m", keywords=["catat investasi"],
+            markdown="Isi artikel. Mulai dari Rp. 100.000." + markdown_extra + "\n\n" + guardrails.DISCLAIMER,
+        ),
+        x_thread=thread or ["Hook", "Isi 1", "Isi 2", "Follow untuk edukasi harian"],
+        tiktok=generator.TikTokScript(
+            hook="Kamu tahu nilai aset kamu?", caption="Yuk catat",
+            scenes=[generator.Scene(narration="Catat semua investasi.", on_screen_text="Catat semuanya")],
+            hashtags=["investasi"],
+        ),
+    )
+
+
+def test_check_pack_clean():
+    assert not any(generator.check_pack(_pack()).values())
+
+
+def test_check_pack_flags_article_and_thread():
+    issues = generator.check_pack(_pack(" Modal 10 juta.", thread=["a", "b", "x" * 300]))
+    assert issues["article"] and issues["x_thread"]
+
+
+# ---------------- llm openai-compatible ----------------
+
+class Out(generator.BaseModel):
+    answer: str
+
+
+def test_openai_compatible_retries_until_valid(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("LLM_BASE_URL", "http://llm.local/v1")
+    get_settings.cache_clear()
+    replies = iter(["bukan json", '```json\n{"answer": "ok"}\n```'])
+    calls = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        calls.append(json)
+        body = {"choices": [{"message": {"content": next(replies)}, "finish_reason": "stop"}]}
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    out = llm.generate("sys", "prompt", Out, model="any-model")
+    assert out.answer == "ok"
+    assert len(calls) == 2 and calls[1]["messages"][-1]["role"] == "user"
