@@ -79,7 +79,8 @@ berlaku tanpa restart. Bisa juga diatur di `.env`, tidak harus Claude:
    lead hunter pencarian butuh paket dengan endpoint search (berbayar).
 4. **TikTok Developer App** (developers.tiktok.com): produk *Content Posting API* + *Login Kit*,
    scope `video.publish`. **Sebelum lolos audit TikTok, video hanya bisa terbit privat (SELF_ONLY).**
-   Ajukan audit setelah app berjalan; setelah disetujui, ubah `TIKTOK_PRIVACY_LEVEL=PUBLIC_TO_EVERYONE`.
+   Default `TIKTOK_PRIVACY_LEVEL=PUBLIC_TO_EVERYONE`: selama belum lolos audit, video otomatis terbit
+   privat; setelah audit disetujui langsung publik tanpa ubah pengaturan.
 5. **Threads** (opsional, developers.facebook.com): app dengan use case *Access the Threads API*,
    izin `threads_basic`, `threads_content_publish`, `threads_manage_replies`, redirect
    `<DASHBOARD_PUBLIC_URL>/oauth/threads/callback` (wajib https).
@@ -90,7 +91,8 @@ berlaku tanpa restart. Bisa juga diatur di `.env`, tidak harus Claude:
    Development, hanya akun yang punya peran di app yang bisa login; untuk produksi ajukan App Review.
 7. **YouTube** (opsional, console.cloud.google.com): aktifkan *YouTube Data API v3*, buat OAuth client
    tipe *Web application* dengan redirect `<DASHBOARD_PUBLIC_URL>/oauth/youtube/callback`. **Sebelum project lolos audit API
-   YouTube, video unggahan API dikunci privat**; setelah lolos ubah `YOUTUBE_PRIVACY_STATUS=public`.
+   YouTube, video unggahan API dikunci privat oleh YouTube**; default `YOUTUBE_PRIVACY_STATUS=public`
+   sehingga setelah lolos langsung publik.
 8. **API key AI** sesuai penyedia yang dipilih.
    **Opsional:** `PIXABAY_API_KEY` gratis dari https://pixabay.com/api/docs/ untuk foto di gambar konten.
 9. **Bluesky** (opsional, gratis, tanpa daftar app): di dashboard kartu Akun terhubung klik Login di

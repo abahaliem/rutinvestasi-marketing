@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     tiktok_client_key: str = ""
     tiktok_client_secret: str = ""
     tiktok_redirect_uri: str = ""
-    tiktok_privacy_level: str = "SELF_ONLY"
+    tiktok_privacy_level: str = "PUBLIC_TO_EVERYONE"
 
     # Threads API (app Threads di developers.facebook.com)
     threads_app_id: str = ""
@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     youtube_client_secret: str = ""
     youtube_redirect_uri: str = ""
     # private | unlisted | public. App Google yang belum diverifikasi hanya boleh private.
-    youtube_privacy_status: str = "private"
+    youtube_privacy_status: str = "public"
 
     website_publish_url: str = ""
     website_publish_token: str = ""

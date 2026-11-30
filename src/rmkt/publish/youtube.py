@@ -1,7 +1,7 @@
 """YouTube Data API v3: unggah video vertikal sebagai Shorts (resumable upload).
 
-Catatan: selama project Google Cloud belum lolos audit API YouTube, video yang diunggah
-lewat API otomatis dikunci privat. Setelah lolos, ubah YOUTUBE_PRIVACY_STATUS ke public.
+Catatan: selama project Google Cloud belum lolos audit API YouTube, YouTube sendiri mengunci video
+unggahan API menjadi privat walau YOUTUBE_PRIVACY_STATUS=public. Setelah lolos, otomatis publik.
 """
 from __future__ import annotations
 
