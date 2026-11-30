@@ -25,6 +25,7 @@ async function login() {
 const nav = [
   { to: '/', label: 'Ringkasan' },
   { to: '/konten', label: 'Konten' },
+  { to: '/performa', label: 'Performa' },
   { to: '/lead', label: 'Lead' },
   { to: '/pengaturan', label: 'Pengaturan' },
 ]

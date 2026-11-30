@@ -15,7 +15,8 @@ def main(argv: list[str] | None = None) -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run", help="jalankan semua jadwal (dipakai systemd)")
     a = sub.add_parser("auth", help="login sekali ke platform (OAuth resmi)")
-    a.add_argument("platform", choices=["x", "tiktok"])
+    a.add_argument("platform", choices=["x", "tiktok", "threads", "meta", "facebook", "instagram", "youtube"],
+                   help="facebook/instagram = meta: satu login untuk Facebook Page dan Instagram")
     g = sub.add_parser("generate", help="buat konten untuk satu hari sekarang")
     g.add_argument("--day", type=date.fromisoformat)
     pb = sub.add_parser("publish", help="terbitkan konten berstatus approved")
@@ -26,7 +27,7 @@ def main(argv: list[str] | None = None) -> None:
     st.add_argument("--day", type=date.fromisoformat)
     dsh = sub.add_parser("dashboard", help="jalankan dashboard web + API")
     dsh.add_argument("--host", default="127.0.0.1")
-    dsh.add_argument("--port", type=int, default=8080)
+    dsh.add_argument("--port", type=int, default=8081)
     sub.add_parser("brand", help="unduh/cek aset brand (warna, logo, font Poppins)")
     v = sub.add_parser("video", help="render ulang video dari konten tiktok")
     v.add_argument("--day", type=date.fromisoformat)
@@ -42,7 +43,7 @@ def main(argv: list[str] | None = None) -> None:
         run()
     elif args.cmd == "auth":
         from .publish import oauth
-        (oauth.x_login_interactive if args.platform == "x" else oauth.tiktok_login_interactive)(db)
+        oauth.login_interactive(db, args.platform)
     elif args.cmd == "generate":
         from .pipeline import run_generate
         run_generate(db, args.day)

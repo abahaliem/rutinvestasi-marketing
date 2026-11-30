@@ -1,4 +1,8 @@
-"""Satu topik per hari -> artikel SEO, thread X, dan skrip video TikTok."""
+"""Satu topik per hari -> artikel SEO, thread X, thread Threads, skrip video, dan teks per platform.
+
+Semua dibuat dalam SATU panggilan AI. Video dirender sekali dari skrip TikTok lalu dipakai
+bersama Instagram Reels, Facebook Page, dan YouTube Shorts; yang berbeda per platform adalah
+teksnya (caption, hashtag, judul). Kanal tambahan hanya disimpan bila akunnya sudah login."""
 from __future__ import annotations
 
 import logging
@@ -34,10 +38,39 @@ class TikTokScript(BaseModel):
     hashtags: list[str] = Field(description="4-6 hashtag tanpa tanda #")
 
 
+class VideoCopy(BaseModel):
+    caption: str = Field(description="Caption untuk video yang sama, gaya khas platform ini")
+    hashtags: list[str] = Field(description="Hashtag tanpa tanda #")
+
+
+class YouTubeCopy(BaseModel):
+    title: str = Field(description="Judul YouTube Shorts maks 90 karakter, memuat kata kunci yang dicari orang")
+    description: str = Field(description="Deskripsi 2-4 kalimat, kata kunci di kalimat pertama")
+    hashtags: list[str] = Field(description="3-5 hashtag tanpa tanda #")
+
+
+class ImageBrief(BaseModel):
+    photo_query: str = Field(description="Kata kunci foto stok dalam bahasa Inggris, 2-5 kata, menggambarkan "
+                                         "suasana keresahan atau topiknya (mis. 'tired woman counting bills'). "
+                                         "Tanpa logo, merek, atau teks")
+    headline: str = Field(description="Teks besar di gambar, maks 9 kata, keresahan atau hook yang sama "
+                                      "dengan pembuka thread")
+    highlight: str = Field(description="Sorotan pendek maks 5 kata (mis. angka kunci atau label topik); "
+                                       "kosongkan bila tidak perlu")
+    alt_text: str = Field(description="Deskripsi gambar untuk pembaca layar, 1 kalimat bahasa Indonesia")
+
+
 class ContentPack(BaseModel):
+    image: ImageBrief
     article: Article
     x_thread: list[str] = Field(description="Thread X 5-8 post, tiap post maks 260 karakter")
+    threads: list[str] = Field(description="Thread untuk Threads 3-6 post, tiap post maks 450 karakter, "
+                                           "lebih santai dan mengajak diskusi, bukan salinan thread X")
     tiktok: TikTokScript
+    instagram: VideoCopy = Field(description="Reels: caption 2-4 kalimat + ajakan simpan/bagikan, 8-12 hashtag")
+    facebook: VideoCopy = Field(description="Page: caption 3-5 kalimat bercerita + pertanyaan ke pembaca, "
+                                            "1-3 hashtag")
+    youtube: YouTubeCopy
 
 
 SYSTEM = f"""Kamu adalah penulis konten edukasi keuangan untuk Rutinvestasi, aplikasi pencatat
@@ -46,10 +79,23 @@ totalnya di satu tempat. Situs: {{site}}.
 
 Tujuan tahap ini: menumbuhkan pengikut organik lewat edukasi yang benar-benar berguna. Bukan iklan.
 
-Gaya bahasa:
-- Bahasa Indonesia santai dan jelas, menyapa pembaca dengan "kamu". Kalimat pendek.
-- Jelaskan istilah teknis dengan contoh sehari-hari. Tidak menggurui.
-- Seperti teman yang paham keuangan, bukan sales.
+Gaya bahasa: tulis seperti orang sungguhan ngobrol, bukan seperti brosur atau AI.
+- Mulai dari keresahan yang sering dirasakan pembaca, seperti curhat: gaji habis entah ke mana,
+  bingung investasinya untung atau rugi, takut salah langkah, capek buka banyak aplikasi, merasa
+  tertinggal dari teman. Tulis keresahan itu dengan jujur dan spesifik sampai pembaca merasa
+  "ini gue banget", baru setelah itu masuk ke penjelasan dan jalan keluarnya.
+- Bahasa Indonesia sehari-hari yang hangat, menyapa "kamu". Boleh kata santai yang wajar
+  (nggak, banget, sih, kok, ya), tapi tetap enak dibaca semua umur dan tanpa singkatan alay.
+- Kalimat pendek, ritme bervariasi, seperti orang bicara. Boleh kalimat tidak lengkap bila wajar.
+- Hindari gaya kaku dan klise AI: "Di era digital ini", "Mari kita bahas", "Kesimpulannya",
+  "Penting untuk diingat", "Tidak dapat dipungkiri", "Yuk simak", pembuka "Halo sobat",
+  daftar berpoin di setiap jawaban, dan tanda seru berlebihan. Emoji seperlunya (0-2 per post).
+- Jelaskan istilah teknis dengan contoh sehari-hari. Tidak menggurui, tidak menghakimi.
+- Seperti teman yang paham keuangan dan pernah ada di posisi yang sama, bukan sales.
+- Jujur soal siapa yang bicara: ini akun resmi Rutinvestasi. Curhat ditulis sebagai keresahan
+  yang umum ("Pernah nggak sih kamu...", "Banyak yang cerita ke kami..."), BUKAN sebagai kisah
+  pribadi palsu seorang pengguna. Jangan mengarang testimoni, nama orang, atau pengalaman
+  "aku/saya pakai Rutinvestasi".
 
 Aturan wajib (konten yang melanggar akan ditolak sistem):
 - Rupiah selalu ditulis penuh dengan format "Rp. 1.234.567". Jangan pernah menulis rb, ribu, jt, juta,
@@ -64,10 +110,20 @@ Aturan wajib (konten yang melanggar akan ditolak sistem):
   di bagian akhir.
 
 Format:
-- Artikel: diakhiri paragraf disclaimer persis seperti ini: "{guardrails.DISCLAIMER}"
-- Thread X: post pertama adalah hook yang kuat. Post terakhir mengajak follow untuk edukasi harian
+- Artikel: paragraf pembuka berangkat dari keresahan pembaca (tanpa subjudul di atasnya).
+  Diakhiri paragraf disclaimer persis seperti ini: "{guardrails.DISCLAIMER}"
+- Thread X: post pertama adalah keresahan yang bikin orang berhenti scroll. Post terakhir mengajak follow untuk edukasi harian
   dan boleh menyertakan {{site}}. Tanpa hashtag berlebihan (maks 1 per post).
+- Threads: bukan salinan thread X. Lebih santai dan personal, boleh lebih panjang per post,
+  akhiri dengan pertanyaan yang mengajak orang membalas. Maks 1 hashtag di seluruh thread.
 - TikTok: hook kuat, satu ide per adegan, ditutup ajakan follow.
+- Gambar: satu gambar dipakai bersama artikel, thread X, Threads, dan Facebook. Tulis judul gambar
+  dari keresahan yang sama dengan pembuka thread, dan kata kunci foto yang menggambarkan suasananya.
+- Video yang sama juga terbit di Instagram Reels, Facebook Page, dan YouTube Shorts. Tulis teks
+  pendamping khusus untuk tiap platform sesuai kebiasaan penggunanya:
+  - Instagram: caption ringkas, ajak simpan/bagikan, hashtag lebih banyak (8-12).
+  - Facebook: caption bercerita yang lebih panjang, tutup dengan pertanyaan, hashtag sedikit (1-3).
+  - YouTube: judul yang dicari orang (SEO), deskripsi dengan kata kunci di awal, 3-5 hashtag.
 """
 
 
@@ -75,12 +131,54 @@ def _system() -> str:
     return SYSTEM.replace("{site}", get_settings().site_url)
 
 
-def build_prompt(pillar: str, topic: str, headlines: str) -> str:
+def build_prompt(pillar: str, topic: str, headlines: str, insight: str = "") -> str:
     return (
         f"Pilar konten: {pillar}\nTopik hari ini: {topic}\n\n"
         f"Berita pasar terbaru (opsional, kaitkan hanya bila relevan dengan topik):\n{headlines}\n\n"
-        "Buat satu paket konten (artikel, thread X, skrip TikTok) untuk topik ini."
+        + (f"{insight}\n\n" if insight else "")
+        + "Buat satu paket konten untuk topik ini: gambar, artikel, thread X, thread Threads, skrip video, "
+        "serta caption/hashtag/judul khusus Instagram, Facebook, dan YouTube."
     )
+
+
+BASE_CHANNELS = ("article", "x_thread", "tiktok")
+VIDEO_CHANNELS = ("instagram", "facebook", "youtube")
+EXTRA_CHANNELS = ("threads", *VIDEO_CHANNELS)
+CHANNELS = BASE_CHANNELS + EXTRA_CHANNELS
+# Kanal yang menyertakan gambar harian saat terbit.
+IMAGE_CHANNELS = ("article", "x_thread", "threads", "facebook")
+THREADS_LIMIT = 500
+YOUTUBE_TITLE_LIMIT = 100
+INSTAGRAM_CAPTION_LIMIT = 2200
+
+
+def video_caption(payload: dict) -> str:
+    """Caption + hashtag untuk kanal video (TikTok, Instagram, Facebook, YouTube)."""
+    tags = " ".join("#" + h.lstrip("#") for h in payload.get("hashtags", []))
+    return (payload["caption"] + " " + tags).strip()
+
+
+def shorts_title(title: str) -> str:
+    """Judul YouTube + penanda #Shorts, tetap dalam batas 100 karakter."""
+    title = title.strip()
+    if "#shorts" in title.lower():
+        return title[:YOUTUBE_TITLE_LIMIT]
+    return title[:YOUTUBE_TITLE_LIMIT - 8].rstrip() + " #Shorts"
+
+
+def derive_payloads(base: dict[str, dict], channels: tuple[str, ...] | list[str]) -> dict[str, dict]:
+    """Cadangan: turunkan payload kanal tambahan dari thread X dan TikTok (mis. paket lama)."""
+    out: dict[str, dict] = {}
+    tt = base["tiktok"]
+    for ch in channels:
+        if ch == "threads":
+            out[ch] = {"posts": list(base["x_thread"]["posts"])}
+        elif ch in VIDEO_CHANNELS:
+            p = {"caption": tt["caption"], "hashtags": list(tt["hashtags"])}
+            if ch == "youtube":
+                p["title"] = shorts_title(tt["hook"])
+            out[ch] = p
+    return out
 
 
 def check_channel(channel: str, payload: dict) -> list[str]:
@@ -105,36 +203,78 @@ def check_channel(channel: str, payload: dict) -> list[str]:
         if not scenes:
             issues.append("skrip tanpa adegan")
         return issues
+    if channel == "threads":
+        posts = payload["posts"]
+        issues = guardrails.check_text("\n".join(posts))
+        for i, p in enumerate(posts, 1):
+            if not p.strip():
+                issues.append(f"post #{i} kosong")
+            elif len(p) > THREADS_LIMIT:
+                issues.append(f"post #{i} terlalu panjang ({len(p)} > {THREADS_LIMIT})")
+        if not 1 <= len(posts) <= 12:
+            issues.append(f"jumlah post thread tidak wajar: {len(posts)}")
+        return issues
+    if channel in VIDEO_CHANNELS:
+        caption = video_caption(payload)
+        issues = guardrails.check_text(caption + "\n" + payload.get("title", ""))
+        if not payload["caption"].strip():
+            issues.append("caption kosong")
+        if channel == "instagram" and len(caption) > INSTAGRAM_CAPTION_LIMIT:
+            issues.append(f"caption terlalu panjang ({len(caption)} > {INSTAGRAM_CAPTION_LIMIT})")
+        if channel == "youtube":
+            title = payload.get("title", "")
+            if not title.strip():
+                issues.append("judul YouTube kosong")
+            elif len(title) > YOUTUBE_TITLE_LIMIT:
+                issues.append(f"judul YouTube terlalu panjang ({len(title)} > {YOUTUBE_TITLE_LIMIT})")
+        return issues
     raise ValueError(channel)
 
 
 def pack_payloads(pack: ContentPack) -> dict[str, dict]:
+    """Payload per kanal. Kunci YouTube memakai `caption` untuk deskripsi (sama dengan kanal video lain)."""
+    yt = pack.youtube
     return {
         "article": pack.article.model_dump(),
         "x_thread": {"posts": pack.x_thread},
         "tiktok": pack.tiktok.model_dump(),
+        "threads": {"posts": pack.threads},
+        "instagram": pack.instagram.model_dump(),
+        "facebook": {**pack.facebook.model_dump(), "format": "image"},
+        "youtube": {"title": shorts_title(yt.title), "caption": yt.description, "hashtags": yt.hashtags},
     }
 
 
-def check_pack(pack: ContentPack) -> dict[str, list[str]]:
-    return {ch: check_channel(ch, p) for ch, p in pack_payloads(pack).items()}
+def check_pack(pack: ContentPack, channels: tuple[str, ...] | list[str] = CHANNELS) -> dict[str, list[str]]:
+    """Periksa hanya kanal yang akan disimpan, supaya kanal yang belum login tidak memicu ulang AI."""
+    issues = {ch: check_channel(ch, p) for ch, p in pack_payloads(pack).items() if ch in channels}
+    # Teks di gambar ikut diperiksa; masalahnya ditempel ke artikel (gambar dipakai bersama).
+    img = pack.image
+    img_issues = guardrails.check_text(f"{img.headline}\n{img.highlight}\n{img.alt_text}")
+    if not img.headline.strip():
+        img_issues.append("judul gambar kosong")
+    issues["article"] = issues.get("article", []) + [f"gambar: {i}" for i in img_issues]
+    return issues
 
 
 def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
     """Buat paket konten hari `day` dan simpan per kanal. Mengembalikan id baris content."""
     pillar, topic = topics.pick_topic(day, db.used_topics())
     headlines = news.as_prompt(news.fetch_news())
-    prompt = build_prompt(pillar, topic, headlines)
+    from ..metrics import prompt_insight  # impor di sini: metrics mengimpor klien semua platform
+    insight = prompt_insight(db)
+    prompt = build_prompt(pillar, topic, headlines, insight)
 
+    channels = [*BASE_CHANNELS, *(ch for ch in EXTRA_CHANNELS if db.load_token(ch))]
     pack: ContentPack | None = None
     issues: dict[str, list[str]] = {}
     for attempt in range(1, max_attempts + 1):
         pack = llm.generate(_system(), prompt, ContentPack, effort="high", max_tokens=32000)
-        issues = check_pack(pack)
+        issues = check_pack(pack, channels)
         if not any(issues.values()):
             break
         log.warning("percobaan %s gagal pemeriksaan: %s", attempt, issues)
-        prompt = build_prompt(pillar, topic, headlines) + (
+        prompt = build_prompt(pillar, topic, headlines, insight) + (
             "\n\nVersi sebelumnya ditolak pemeriksa otomatis karena:\n"
             + "\n".join(f"- [{k}] {i}" for k, v in issues.items() for i in v)
             + "\nPerbaiki semua poin itu."
@@ -143,7 +283,7 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
 
     s = get_settings()
     ids = []
-    payloads = pack_payloads(pack)
+    payloads = {ch: p for ch, p in pack_payloads(pack).items() if ch in channels}
     for channel, payload in payloads.items():
         ch_issues = issues.get(channel, [])
         if ch_issues:
@@ -151,5 +291,7 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
         else:
             status = "approved" if s.content_auto_publish else "draft"
         ids.append(db.upsert_content(day.isoformat(), channel, topic, payload, status, ch_issues))
+    from .image import save_brief  # impor di sini: modul gambar butuh Pillow & brand
+    save_brief(db, day.isoformat(), pack.image.model_dump())
     db.mark_topic(topic)
     return ids

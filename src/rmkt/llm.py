@@ -18,7 +18,7 @@ from typing import TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from .config import get_settings
+from .config import ai_settings
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
@@ -37,34 +37,40 @@ def generate(
     effort: str = "medium",
     max_tokens: int = 16000,
 ) -> T:
-    s = get_settings()
-    provider = s.llm_provider.lower()
+    ai = ai_settings()  # nilai dari dashboard menimpa .env, dibaca ulang tiap panggilan
+    provider = ai["llm_provider"].lower()
     if provider == "anthropic":
-        return _anthropic(system, prompt, output, model or s.llm_model, effort, max_tokens)
+        return _anthropic(system, prompt, output, model or ai["llm_model"], effort, max_tokens, ai)
     if provider in ("openai_compatible", "openai"):
-        return _openai_compatible(system, prompt, output, model or s.llm_model, max_tokens)
-    raise ValueError(f"LLM_PROVIDER tidak dikenal: {s.llm_provider}")
+        return _openai_compatible(system, prompt, output, model or ai["llm_model"], max_tokens, ai)
+    raise ValueError(f"penyedia AI tidak dikenal: {ai['llm_provider']}")
 
 
 # ------------------------------------------------------------------ Claude
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 _FALLBACK_FAMILIES = ("claude-opus-5", "claude-sonnet-5", "claude-fable-5")
-_anthropic_client = None
+_anthropic_clients: dict[tuple[str, str], object] = {}
 
 
-def _anthropic(system: str, prompt: str, output: type[T], model: str, effort: str, max_tokens: int) -> T:
+def _anthropic(system: str, prompt: str, output: type[T], model: str, effort: str, max_tokens: int,
+               ai: dict[str, str]) -> T:
     import anthropic  # hanya dibutuhkan bila provider = anthropic
 
-    global _anthropic_client
-    if _anthropic_client is None:
-        _anthropic_client = anthropic.Anthropic(api_key=get_settings().llm_api_key or None, max_retries=4)
+    # Klien per (key, endpoint): mengganti key di dashboard langsung dipakai.
+    cache_key = (ai["llm_api_key"], ai["llm_base_url"])
+    if cache_key not in _anthropic_clients:
+        _anthropic_clients[cache_key] = anthropic.Anthropic(
+            api_key=ai["llm_api_key"] or None, base_url=ai["llm_base_url"] or None, max_retries=4)
+    _anthropic_client = _anthropic_clients[cache_key]
 
     kwargs: dict = {}
     if model.startswith(_FALLBACK_FAMILIES):
         kwargs = {"betas": [FALLBACK_BETA], "fallbacks": "default"}
 
-    resp = _anthropic_client.beta.messages.parse(
+    # Streaming: SDK menolak permintaan non-streaming dengan max_tokens besar (> ~21.000),
+    # padahal paket konten harian memakai 32.000.
+    with _anthropic_client.beta.messages.stream(
         model=model,
         max_tokens=max_tokens,
         system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
@@ -72,7 +78,8 @@ def _anthropic(system: str, prompt: str, output: type[T], model: str, effort: st
         output_config={"effort": effort},
         output_format=output,
         **kwargs,
-    )
+    ) as stream:
+        resp = stream.get_final_message()
     if resp.stop_reason == "refusal":
         raise LLMRefusal(f"model menolak permintaan (request {resp._request_id})")
     if resp.stop_reason == "max_tokens":
@@ -102,9 +109,9 @@ def _extract_json(text: str) -> dict:
         return json.loads(m.group(0))
 
 
-def _openai_compatible(system: str, prompt: str, output: type[T], model: str, max_tokens: int) -> T:
-    s = get_settings()
-    if not s.llm_base_url:
+def _openai_compatible(system: str, prompt: str, output: type[T], model: str, max_tokens: int,
+                       ai: dict[str, str]) -> T:
+    if not ai["llm_base_url"]:
         raise ValueError("LLM_BASE_URL wajib diisi untuk provider openai_compatible")
     schema = json.dumps(output.model_json_schema(), ensure_ascii=False)
     sys_msg = (
@@ -114,9 +121,9 @@ def _openai_compatible(system: str, prompt: str, output: type[T], model: str, ma
     )
     messages = [{"role": "system", "content": sys_msg}, {"role": "user", "content": prompt}]
     headers = {"Content-Type": "application/json"}
-    if s.llm_api_key:
-        headers["Authorization"] = f"Bearer {s.llm_api_key}"
-    url = s.llm_base_url.rstrip("/") + "/chat/completions"
+    if ai["llm_api_key"]:
+        headers["Authorization"] = f"Bearer {ai['llm_api_key']}"
+    url = ai["llm_base_url"].rstrip("/") + "/chat/completions"
 
     last_err: Exception | None = None
     for attempt in range(3):

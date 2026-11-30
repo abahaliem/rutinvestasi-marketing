@@ -15,6 +15,7 @@ dependencies = [
   "fastapi>=0.110",
   "uvicorn>=0.29",
   "tzdata>=2024.1",  # zona waktu Asia/Jakarta di Windows
+  "cryptography>=42",  # ES256 untuk OAuth Bluesky (DPoP, client assertion)
 ]
 
 [project.optional-dependencies]

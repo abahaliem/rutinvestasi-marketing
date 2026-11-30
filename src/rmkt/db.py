@@ -12,7 +12,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS content (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     day         TEXT NOT NULL,             -- YYYY-MM-DD (WIB)
-    channel     TEXT NOT NULL,             -- article | x_thread | tiktok
+    channel     TEXT NOT NULL,             -- article | x_thread | tiktok | threads | instagram | facebook | youtube
     topic       TEXT NOT NULL,
     payload     TEXT NOT NULL,             -- JSON
     status      TEXT NOT NULL,             -- draft | approved | blocked | published | failed | rejected
@@ -49,6 +49,26 @@ CREATE TABLE IF NOT EXISTS kv (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS watchlist (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    platform    TEXT NOT NULL,             -- x | threads | youtube
+    handle      TEXT NOT NULL,             -- username tanpa @, atau @handle / ID channel YouTube
+    label       TEXT NOT NULL DEFAULT '',
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL,
+    UNIQUE(platform, handle)
+);
+CREATE TABLE IF NOT EXISTS metrics (
+    content_id  INTEGER PRIMARY KEY REFERENCES content(id) ON DELETE CASCADE,
+    views       INTEGER,                   -- NULL bila platform tidak menyediakan
+    likes       INTEGER NOT NULL DEFAULT 0,
+    comments    INTEGER NOT NULL DEFAULT 0,
+    shares      INTEGER NOT NULL DEFAULT 0,
+    saves       INTEGER NOT NULL DEFAULT 0,
+    error       TEXT,
+    measured_at TEXT,                      -- terakhir berhasil diambil; NULL = belum pernah
+    fetched_at  TEXT NOT NULL              -- terakhir dicoba
+);
 CREATE TABLE IF NOT EXISTS used_topics (
     topic       TEXT PRIMARY KEY,
     used_at     TEXT NOT NULL
@@ -82,6 +102,12 @@ class DB:
             row = c.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
         return row["value"] if row else default
 
+    def pop(self, key: str) -> str | None:
+        """Ambil lalu hapus (atomik): dipakai untuk state login OAuth sekali pakai."""
+        with self.conn() as c:
+            row = c.execute("DELETE FROM kv WHERE key=? RETURNING value", (key,)).fetchone()
+        return row["value"] if row else None
+
     def set(self, key: str, value: str) -> None:
         with self.conn() as c:
             c.execute(
@@ -106,6 +132,10 @@ class DB:
                 "ON CONFLICT(platform) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at",
                 (platform, json.dumps(data), now_iso()),
             )
+
+    def delete_token(self, platform: str) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM tokens WHERE platform=?", (platform,))
 
     def load_token(self, platform: str) -> dict[str, Any] | None:
         with self.conn() as c:
@@ -175,6 +205,64 @@ class DB:
                 (platform, since_iso),
             )
             return {r["author"] for r in rows}
+
+    # ---- daftar pantauan influencer ----
+    def watchlist(self, active_only: bool = False) -> list[dict]:
+        q = "SELECT * FROM watchlist" + (" WHERE active=1" if active_only else "") + " ORDER BY platform, handle"
+        with self.conn() as c:
+            return [dict(r) for r in c.execute(q)]
+
+    def add_watch(self, platform: str, handle: str, label: str = "") -> int | None:
+        with self.conn() as c:
+            cur = c.execute("INSERT OR IGNORE INTO watchlist(platform,handle,label,created_at) VALUES(?,?,?,?)",
+                            (platform, handle, label, now_iso()))
+            return cur.lastrowid if cur.rowcount else None
+
+    def set_watch_active(self, watch_id: int, active: bool) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE watchlist SET active=? WHERE id=?", (int(active), watch_id))
+
+    def delete_watch(self, watch_id: int) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM watchlist WHERE id=?", (watch_id,))
+
+    def replied_count_since(self, platform: str, author: str, since_iso: str) -> int:
+        with self.conn() as c:
+            return c.execute(
+                "SELECT COUNT(*) n FROM leads WHERE platform=? AND author=? AND status='replied' AND updated_at>=?",
+                (platform, author, since_iso),
+            ).fetchone()["n"]
+
+    # ---- metrik performa ----
+    def published_since(self, day: str) -> list[sqlite3.Row]:
+        with self.conn() as c:
+            return list(c.execute(
+                "SELECT * FROM content WHERE status='published' AND external_id IS NOT NULL AND day>=? "
+                "ORDER BY day DESC, id", (day,)))
+
+    def save_metrics(self, content_id: int, m: dict[str, Any] | None, error: str | None = None) -> None:
+        m = m or {}
+        with self.conn() as c:
+            if m:
+                c.execute(
+                    "INSERT INTO metrics(content_id,views,likes,comments,shares,saves,error,measured_at,fetched_at) "
+                    "VALUES(?,?,?,?,?,?,NULL,?,?) ON CONFLICT(content_id) DO UPDATE SET views=excluded.views,"
+                    "likes=excluded.likes,comments=excluded.comments,shares=excluded.shares,saves=excluded.saves,"
+                    "error=NULL,measured_at=excluded.measured_at,fetched_at=excluded.fetched_at",
+                    (content_id, m.get("views"), m.get("likes") or 0, m.get("comments") or 0,
+                     m.get("shares") or 0, m.get("saves") or 0, now_iso(), now_iso()))
+            else:  # gagal: simpan pesan, angka terakhir yang berhasil tetap dipakai
+                c.execute(
+                    "INSERT INTO metrics(content_id,error,fetched_at) VALUES(?,?,?) "
+                    "ON CONFLICT(content_id) DO UPDATE SET error=excluded.error, fetched_at=excluded.fetched_at",
+                    (content_id, error, now_iso()))
+
+    def metrics_since(self, day: str) -> list[dict]:
+        with self.conn() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT c.id, c.day, c.channel, c.topic, c.payload, c.external_id, m.views, m.likes, m.comments,"
+                " m.shares, m.saves, m.error, m.measured_at, m.fetched_at FROM content c LEFT JOIN metrics m ON m.content_id=c.id"
+                " WHERE c.status='published' AND c.day>=? ORDER BY c.day DESC, c.id", (day,))]
 
     def _update(self, table: str, row_id: int, fields: dict[str, Any]) -> None:
         if not fields:

@@ -7,15 +7,24 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .config import get_settings
-from .content.generator import generate_daily
+from .content.generator import VIDEO_CHANNELS, generate_daily, video_caption
+from .content.image import ensure_image, image_path, load_brief, public_url, render_image, save_brief
 from .db import DB
 from .notify import telegram
 from .publish import website
+from .tracking import tag_caption, tag_posts
+from .publish.meta import FacebookClient, InstagramClient, ThreadsClient
 from .publish.tiktok import TikTokClient
 from .publish.x import XClient
+from .publish.youtube import YouTubeClient
 from .video.render import render_video
 
 log = logging.getLogger(__name__)
+
+CHANNEL_LABEL = {
+    "article": "Artikel", "x_thread": "Thread X", "tiktok": "Video TikTok", "threads": "Thread Threads",
+    "instagram": "Reels Instagram", "facebook": "Post Facebook", "youtube": "YouTube Shorts",
+}
 
 
 def today() -> date:
@@ -41,9 +50,17 @@ def run_generate(db: DB, day: date | None = None) -> None:
                 log.exception("render video gagal")
                 db.update_content(r["id"], status="failed", error=f"render: {e}")
 
+    brief = load_brief(db, day.isoformat())
+    if brief:
+        try:
+            image_path(day.isoformat()).unlink(missing_ok=True)
+            save_brief(db, day.isoformat(), render_image(brief, image_path(day.isoformat())))
+        except Exception:
+            log.exception("render gambar gagal; konten terbit tanpa gambar")
+
     s = get_settings()
     for r in [db.content(i) for i in ids]:
-        label = {"article": "Artikel", "x_thread": "Thread X", "tiktok": "Video TikTok"}[r["channel"]]
+        label = CHANNEL_LABEL[r["channel"]]
         issues = json.loads(r["issues"])
         if r["status"] == "blocked":
             telegram.send(f"⛔ {label} {r['day']} diblokir pemeriksa:\n- " + "\n- ".join(issues),
@@ -60,27 +77,74 @@ def _preview(row) -> str:
     p = json.loads(row["payload"])
     if row["channel"] == "article":
         return f"{p['title']}\n{p['meta_description']}"
-    if row["channel"] == "x_thread":
+    if row["channel"] in ("x_thread", "threads"):
         return "\n\n".join(p["posts"][:3]) + ("\n…" if len(p["posts"]) > 3 else "")
-    return p["hook"] + "\n" + p["caption"]
+    if row["channel"] == "tiktok":
+        return p["hook"] + "\n" + p["caption"]
+    return (p.get("title", "") + "\n" + p["caption"]).strip()
 
 
 def publish_one(db: DB, row) -> str:
     payload = json.loads(row["payload"])
     ch = row["channel"]
+    day = row["day"]
     if ch == "article":
-        return website.publish_article(payload, row["day"])
+        return website.publish_article(payload, day, image=_image_or_none(db, day))
     if ch == "x_thread":
-        ids = XClient(db).post_thread(payload["posts"])
+        # X menghitung setiap URL 23 karakter, jadi UTM tidak membuat post melebihi batas.
+        posts = tag_posts(payload["posts"], ch, day)
+        ids = XClient(db).post_thread(posts, image=_image_or_none(db, day))
         return ids[0]
     if ch == "tiktok":
-        caption = payload["caption"] + " " + " ".join("#" + h.lstrip("#") for h in payload["hashtags"])
-        path = video_path(row["day"])
-        if not path.exists():  # mis. konten diblokir lalu disetujui manual
-            path.parent.mkdir(parents=True, exist_ok=True)
-            render_video(payload, path)
-        return TikTokClient(db).publish_video(path, caption)
+        return TikTokClient(db).publish_video(ensure_video(db, day), video_caption(payload))
+    if ch == "threads":
+        # Threads hanya menerima gambar lewat URL publik (dashboard harus https).
+        img = _image_or_none(db, day)
+        image_url = public_url(db, day) if img else None
+        posts = tag_posts(payload["posts"], ch, day, limit=ThreadsClient.LIMIT)
+        return ThreadsClient(db).post_thread(posts, image_url=image_url,
+                                             alt=img["alt"] if img else "")[0]
+    if ch in VIDEO_CHANNELS:
+        if ch in ("facebook", "youtube"):  # link di caption Instagram tidak bisa diklik
+            payload = {**payload, "caption": tag_caption(payload["caption"], ch, day)}
+        caption = video_caption(payload)
+        if ch == "facebook" and payload.get("format", "image") == "image":
+            img = _image_or_none(db, day)
+            if img:
+                return FacebookClient(db).publish_photo(img, caption)
+        path = ensure_video(db, day)
+        if ch == "instagram":
+            return InstagramClient(db).publish_reel(path, caption)
+        if ch == "facebook":
+            return FacebookClient(db).publish_video(path, payload["caption"][:255], caption)
+        tags = [h.lstrip("#") for h in payload.get("hashtags", [])]
+        return YouTubeClient(db).publish_short(path, payload["title"], caption, tags)
     raise ValueError(ch)
+
+
+def _image_or_none(db: DB, day: str) -> dict | None:
+    """Gambar harian + alt text. Konten tetap terbit tanpa gambar bila gambar gagal dibuat."""
+    try:
+        path = ensure_image(db, day)
+    except Exception:
+        log.exception("gambar %s gagal dibuat; terbit tanpa gambar", day)
+        return None
+    if not path:
+        return None
+    return {"path": path, "alt": (load_brief(db, day) or {}).get("alt_text", "")}
+
+
+def ensure_video(db: DB, day: str) -> Path:
+    """Video harian (dari skrip TikTok) dipakai bersama TikTok, Instagram, Facebook, dan YouTube."""
+    path = video_path(day)
+    if path.exists():
+        return path
+    rows = [r for r in db.content_for_day(day) if r["channel"] == "tiktok"]
+    if not rows:
+        raise RuntimeError(f"tidak ada skrip video untuk {day}")
+    path.parent.mkdir(parents=True, exist_ok=True)  # mis. konten diblokir lalu disetujui manual
+    render_video(json.loads(rows[0]["payload"]), path)
+    return path
 
 
 def publish_row(db: DB, row) -> str:

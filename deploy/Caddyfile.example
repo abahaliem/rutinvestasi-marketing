@@ -1,4 +1,4 @@
 # Contoh reverse proxy HTTPS otomatis dengan Caddy. Ganti domainnya.
 marketing.rutinvestasi.com {
-	reverse_proxy 127.0.0.1:8080
+	reverse_proxy 127.0.0.1:8081
 }

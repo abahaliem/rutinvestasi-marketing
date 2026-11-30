@@ -1,7 +1,10 @@
 # Rutinvestasi Marketing
 
 Mesin pemasaran otomatis (Python) untuk Rutinvestasi: konten edukasi harian (artikel SEO, thread X,
-video TikTok), publikasi lewat API resmi, dan lead hunter di X. Berjalan sebagai service systemd di
+video TikTok), publikasi lewat API resmi ke X, TikTok, Threads, Instagram, Facebook Page, YouTube,
+dan website, serta lead hunter di X. Satu panggilan AI menghasilkan semua teks: thread Threads ditulis
+terpisah dari thread X, dan Instagram/Facebook/YouTube memakai video TikTok yang sama dengan caption,
+hashtag, dan judul khusus tiap platform. Kanal tambahan hanya disimpan bila akunnya sudah login. Berjalan sebagai service systemd di
 server; lihat README.md.
 
 ## Batas repo
@@ -16,6 +19,14 @@ server; lihat README.md.
 - Pakai "nilai aset", bukan "net worth". Bahasa Indonesia santai, menyapa "kamu".
 - Edukasi, bukan nasihat investasi: tanpa ajakan beli/jual efek tertentu, tanpa janji untung.
 - Artikel wajib memuat disclaimer `guardrails.DISCLAIMER`.
+- Gaya natural seperti orang ngobrol, berangkat dari keresahan pembaca (curhat), tanpa klise AI.
+  Curhat ditulis sebagai keresahan umum; akun resmi tidak boleh mengarang testimoni atau kisah
+  pribadi "aku pakai Rutinvestasi".
+- Link ke situs diberi UTM saat terbit (`src/rmkt/tracking.py`); payload tersimpan tetap tanpa UTM.
+  Metrik postingan (`src/rmkt/metrics.py`) hanya lewat API resmi; ringkasannya boleh masuk prompt AI
+  sebagai acuan, bukan untuk menyalin kalimat.
+- Satu gambar per hari (`src/rmkt/content/image.py`): foto Pexels + kartu brand 1200x675, dipakai
+  artikel, X, Threads, dan Facebook. Teks di gambar ikut diperiksa guardrails.
 
 ## Brand visual
 
@@ -29,10 +40,22 @@ server; lihat README.md.
 
 - Posting hanya lewat API resmi dengan OAuth. Jangan menambahkan login otomatis lewat browser,
   penyimpanan password akun, atau teknik menghindari deteksi bot.
-- Balasan otomatis hanya untuk orang yang me-mention/membalas akun kita. Balasan ke orang asing hasil
+- Pantauan influencer (`src/rmkt/leads/watch.py`): komentar di postingan orang lain dan balasan ke
+  komentatornya selalu draft; dikirim hanya lewat persetujuan (per item atau "Kirim yang dipilih").
+  Jangan tambahkan mode kirim otomatis.
+- Pencarian lead (`src/rmkt/leads/search.py`, X di `hunter.py`) hanya lewat API resmi: X search,
+  Threads keyword search, YouTube search + komentar, Instagram hashtag. Tanpa scraping. Facebook dan
+  TikTok tidak didukung karena tidak ada API resmi.
+- Balasan otomatis hanya untuk orang yang me-mention/membalas akun kita atau berkomentar di postingan
+  kita (`src/rmkt/leads/comments.py`): maks 3 balasan per orang per 24 jam, kuota harian per platform,
+  keluhan/hal sensitif diteruskan ke manusia. Balasan ke orang asing hasil
   pencarian harus lewat persetujuan manual (tombol Telegram).
 - Akun resmi tidak boleh berpura-pura sebagai pengguna biasa.
-- Video TikTok ditandai `is_aigc`.
+- Bluesky (`src/rmkt/publish/bluesky.py`) memakai OAuth AT Protocol (PAR + PKCE + DPoP); callback
+  memeriksa state, `iss`, dan `sub`. Kunci klien di `data/bluesky_client_key.pem`.
+- Tombol Login di dashboard hanya membuka halaman OAuth resmi; pengguna sendiri yang login di sana.
+  Callback `/oauth/<provider>/callback` divalidasi lewat `state` acak sekali pakai (15 menit).
+- Video TikTok ditandai `is_aigc`; video YouTube ditandai `containsSyntheticMedia`.
 
 ## Dashboard
 
@@ -45,6 +68,9 @@ server; lihat README.md.
 
 - `.env`, `data/` (berisi token OAuth), dan `output/` tidak pernah di-commit.
 - Token dan API key tidak boleh masuk log.
+- Pengaturan AI dari dashboard (`config.ai_settings`) disimpan di `data/rmkt.db` dan menimpa `.env`.
+  API key bersifat tulis-saja: API hanya mengembalikan status dan 4 karakter terakhir, dan pesan
+  error tes koneksi disensor.
 
 ## Tes
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { api, CHANNEL_LABEL, errText, notify, type Job, type Summary } from '../api'
+import { api, CHANNEL_LABEL, errText, notify, PLATFORM_AUTH, PLATFORM_LABEL, type Channel, type Job, type Platform, type Summary } from '../api'
 import BarChart from '../components/BarChart.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import ContentDialog from '../components/ContentDialog.vue'
@@ -33,14 +33,64 @@ async function run(name: string, label: string) {
 const published30 = computed(() => (data.value ? Object.values(data.value.published_30d).reduce((a, b) => a + b, 0) : 0))
 const running = (n: string) => jobs.value[n]?.state === 'running'
 
-onMounted(() => { load(); timer = window.setInterval(load, 15000) })
+// ---- login akun platform: klik Login -> halaman login resmi -> kembali ke sini ----
+const linking = ref<Platform | null>(null)
+async function connect(p: Platform) {
+  linking.value = p
+  try {
+    const { url } = await api.post<{ url: string }>(`/oauth/${p}/start`)
+    window.location.assign(url)
+  } catch (e) {
+    notify(errText(e), true)
+    linking.value = null
+  }
+}
+async function disconnect(p: Platform) {
+  const meta = PLATFORM_AUTH[p] === 'meta'
+  if (!confirm(meta ? 'Putuskan Facebook Page dan Instagram? Keduanya memakai satu login Meta.'
+    : `Putuskan akun ${PLATFORM_LABEL[p]}? Konten tidak akan terbit ke sana sampai login lagi.`)) return
+  try {
+    await api.del(`/oauth/${p}`)
+    notify(meta ? 'Facebook dan Instagram diputuskan' : `${PLATFORM_LABEL[p]} diputuskan`)
+    load()
+  } catch (e) {
+    notify(errText(e), true)
+  }
+}
+// Bluesky: OAuth AT Protocol. Isi handle -> halaman login resmi Bluesky -> kembali ke sini.
+const bsky = ref({ open: false, handle: '', busy: false })
+async function bskyLogin() {
+  bsky.value.busy = true
+  try {
+    const { url } = await api.post<{ url: string }>('/bluesky/login', { handle: bsky.value.handle })
+    window.location.assign(url)
+  } catch (e) {
+    notify(errText(e), true)
+    bsky.value.busy = false
+  }
+}
+
+// Hasil redirect dari /oauth/<platform>/callback: ?oauth=meta&ok=1&msg=...
+function readOauthResult() {
+  const q = new URLSearchParams(window.location.search)
+  if (!q.has('oauth')) return
+  notify(q.get('msg') || 'Login selesai', q.get('ok') !== '1')
+  history.replaceState(null, '', window.location.pathname)
+}
+// Hanya kanal yang pernah terbit, supaya baris tidak penuh angka nol.
+const publishedByChannel = computed(() =>
+  data.value ? (Object.entries(data.value.published_30d) as [Channel, number][]).filter(([, n]) => n > 0) : [])
+
+onMounted(() => { readOauthResult(); load(); timer = window.setInterval(load, 15000) })
 onUnmounted(() => clearInterval(timer))
 
 const JOBS = [
   { name: 'generate', label: 'Buat konten hari ini' },
   { name: 'publish', label: 'Terbitkan yang disetujui' },
   { name: 'mentions', label: 'Cek mention X' },
-  { name: 'search', label: 'Cari lead X' },
+  { name: 'comments', label: 'Cek & balas komentar' },
+  { name: 'search', label: 'Cari lead (X, Threads, YouTube, Instagram, Bluesky)' },
+  { name: 'metrics', label: 'Perbarui metrik performa' },
 ]
 </script>
 
@@ -59,7 +109,10 @@ const JOBS = [
           <span class="label">Konten terbit, 30 hari</span>
           <span class="value">{{ published30.toLocaleString('id-ID') }}</span>
           <span class="muted sub">
-            <template v-for="(n, ch, i) in data.published_30d" :key="ch">{{ i ? ' · ' : '' }}{{ CHANNEL_LABEL[ch] }} {{ n }}</template>
+            <template v-if="publishedByChannel.length">
+              <template v-for="([ch, n], i) in publishedByChannel" :key="ch">{{ i ? ' · ' : '' }}{{ CHANNEL_LABEL[ch] }} {{ n }}</template>
+            </template>
+            <template v-else>belum ada yang terbit</template>
           </span>
         </div>
         <RouterLink to="/konten" class="card tile link">
@@ -117,9 +170,33 @@ const JOBS = [
           <h2>Akun terhubung</h2>
           <ul class="logins">
             <li v-for="(l, p) in data.logins" :key="p">
-              <strong>{{ p === 'x' ? 'X' : 'TikTok' }}</strong>
+              <strong class="pname">{{ PLATFORM_LABEL[p] }}</strong>
               <StatusBadge :status="l.connected ? 'connected' : 'disconnected'" />
-              <span class="muted">{{ l.connected ? (l.username ? '@' + l.username : 'terhubung') : `jalankan: rmkt auth ${p}` }}</span>
+              <span class="muted who">
+                <template v-if="l.connected">{{ l.username ? (p === 'facebook' ? l.username : '@' + l.username) : 'terhubung' }}</template>
+                <template v-else-if="!l.configured">isi kredensial app di <code>.env</code></template>
+              </span>
+              <template v-if="p === 'bluesky'">
+                <button v-if="!bsky.open" class="btn small" :class="{ primary: !l.connected }"
+                  @click="bsky.open = true">{{ l.connected ? 'Login ulang' : 'Login' }}</button>
+                <button v-if="l.connected" class="btn small danger" aria-label="Putuskan Bluesky" @click="disconnect(p)">Putuskan</button>
+                <form v-if="bsky.open" class="bsky" @submit.prevent="bskyLogin">
+                  <input v-model="bsky.handle" class="input" placeholder="handle, mis. rutinvestasi.bsky.social"
+                    aria-label="Handle Bluesky" autocomplete="username" required />
+                  <span class="muted small">Kamu akan diarahkan ke halaman login resmi Bluesky. Password tidak pernah diisi di sini.</span>
+                  <div class="row">
+                    <button class="btn small primary" :disabled="bsky.busy">{{ bsky.busy ? 'Membuka…' : 'Lanjut ke Bluesky' }}</button>
+                    <button type="button" class="btn small" @click="bsky.open = false">Batal</button>
+                  </div>
+                </form>
+              </template>
+              <button v-else-if="!l.connected" class="btn small" :class="{ primary: l.configured }"
+                :disabled="!l.configured || linking !== null" @click="connect(p)">
+                {{ linking === p ? 'Membuka…' : 'Login' }}</button>
+              <template v-else>
+                <button class="btn small" :disabled="!l.configured || linking !== null" @click="connect(p)">Login ulang</button>
+                <button class="btn small danger" :aria-label="`Putuskan ${PLATFORM_LABEL[p]}`" @click="disconnect(p)">Putuskan</button>
+              </template>
             </li>
           </ul>
         </section>
@@ -148,6 +225,10 @@ const JOBS = [
 }
 .today-item:hover { background: var(--surface-2); }
 .logins li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.bsky { flex-basis: 100%; display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.bsky .small { font-size: 12px; }
+.pname { min-width: 112px; }
+.who { flex: 1; min-width: 120px; }
 .jobs { display: grid; gap: 10px; }
 .job { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .err, .err-text { color: var(--bad-ink); }

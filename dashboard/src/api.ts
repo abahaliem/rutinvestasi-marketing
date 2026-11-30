@@ -42,6 +42,8 @@ export const api = {
   get: <T>(p: string) => request<T>('GET', p),
   post: <T>(p: string, b?: unknown) => request<T>('POST', p, b ?? {}),
   put: <T>(p: string, b: unknown) => request<T>('PUT', p, b),
+  patch: <T>(p: string, b: unknown) => request<T>('PATCH', p, b),
+  del: <T>(p: string) => request<T>('DELETE', p),
   async blobUrl(p: string): Promise<string> {
     const res = await fetch(`/api${p}`, { headers: { Authorization: `Bearer ${token.value}` } })
     if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`)
@@ -50,17 +52,22 @@ export const api = {
 }
 
 // ---------- tipe data ----------
-export type Channel = 'article' | 'x_thread' | 'tiktok'
+export type Channel = 'article' | 'x_thread' | 'tiktok' | 'threads' | 'instagram' | 'facebook' | 'youtube'
+export type Platform = 'x' | 'tiktok' | 'threads' | 'instagram' | 'facebook' | 'youtube' | 'bluesky'
+export const VIDEO_CHANNELS: Channel[] = ['tiktok', 'instagram', 'facebook', 'youtube']
 export type ContentStatus = 'draft' | 'approved' | 'blocked' | 'published' | 'failed' | 'rejected'
 
 export interface ContentRow {
   id: number; day: string; channel: Channel; topic: string; status: ContentStatus
   issues: string[]; external_id: string | null; error: string | null; updated_at: string
 }
-export interface ContentDetail extends ContentRow { payload: any; has_video: boolean }
+export interface ImageMeta { headline: string; highlight: string; alt_text: string; credit: string }
+export interface ContentDetail extends ContentRow {
+  payload: any; has_video: boolean; has_image: boolean; image: ImageMeta | null
+}
 
 export interface Lead {
-  id: number; platform: string; source_id: string; kind: 'mention' | 'search'; url: string
+  id: number; platform: string; source_id: string; kind: 'mention' | 'search' | 'comment' | 'watch' | 'watch_post'; url: string
   author: string; text: string; score: number; reason: string; draft: string; status: string
   reply_id: string | null; created_at: string
 }
@@ -74,14 +81,40 @@ export interface Summary {
   leads: Record<string, number>
   replies_today: number
   reply_quota: number
-  logins: Record<'x' | 'tiktok', { connected: boolean; username?: string; refreshable?: boolean }>
+  logins: Record<Platform, { connected: boolean; configured: boolean; username?: string; refreshable?: boolean }>
   schedule: { generate_at: string; publish_at: string; auto_publish: boolean }
+}
+
+export interface ChannelPerf {
+  posts: number; measured: number; views: number; likes: number; comments: number; shares: number; saves: number
+  has_views: boolean
+}
+export interface PostPerf {
+  id: number; day: string; channel: Channel; topic: string; external_id: string | null
+  views: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null
+  error: string | null; measured_at: string | null
+}
+export interface TopicPerf { day: string; topic: string; score: number; views: number; engagement: number; hooks: Record<string, string> }
+export interface Performance {
+  days: number; channels: Partial<Record<Channel, ChannelPerf>>; posts: PostPerf[]; topics: TopicPerf[]
+  feedback_active: boolean
 }
 
 export interface Job { state: 'running' | 'done' | 'failed'; started_at: string; finished_at: string | null; error: string | null }
 
 export const CHANNEL_LABEL: Record<Channel, string> = {
-  article: 'Artikel', x_thread: 'Thread X', tiktok: 'Video TikTok',
+  article: 'Artikel', x_thread: 'Thread X', tiktok: 'Video TikTok', threads: 'Thread Threads',
+  instagram: 'Reels Instagram', facebook: 'Post Facebook', youtube: 'YouTube Shorts',
+}
+
+export const PLATFORM_LABEL: Record<Platform, string> = {
+  x: 'X', tiktok: 'TikTok', threads: 'Threads', instagram: 'Instagram', facebook: 'Facebook Page', youtube: 'YouTube',
+  bluesky: 'Bluesky',
+}
+// Facebook dan Instagram terhubung lewat satu login Meta.
+export const PLATFORM_AUTH: Record<Platform, string> = {
+  x: 'x', tiktok: 'tiktok', threads: 'threads', instagram: 'meta', facebook: 'meta', youtube: 'youtube',
+  bluesky: 'bluesky',
 }
 
 // ---------- toast ----------

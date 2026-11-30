@@ -20,10 +20,11 @@ from datetime import datetime, timedelta, timezone
 from pydantic import BaseModel, Field
 
 from .. import guardrails, llm
-from ..config import get_settings
+from ..config import ai_settings, get_settings
 from ..db import DB
 from ..notify import telegram
 from ..publish.x import XClient
+from ..tracking import tag_reply
 
 log = logging.getLogger(__name__)
 
@@ -57,8 +58,11 @@ REPLY_SYSTEM = f"""Kamu menulis balasan media sosial atas nama akun resmi Rutinv
 ({{site}}), aplikasi pencatat investasi.
 
 Cara menulis:
-- Bahasa Indonesia santai dan natural, seperti orang yang benar-benar membaca post-nya.
-  Tanggapi isi spesifik post itu, jangan template.
+- Seperti admin manusia yang benar-benar membaca post-nya, bukan bot. Tanggapi isi spesifiknya.
+  Kalau mereka curhat, akui dulu perasaannya dengan tulus. Ikuti nada mereka; bahasa sehari-hari
+  (boleh "nggak", "banget", "sih"), 1-3 kalimat.
+- Hindari template dan klise: "Terima kasih atas komentarnya!", "Halo kak", "Semoga bermanfaat ya!",
+  "Jangan lupa follow". Variasikan pembuka.
 - Bantu dulu: beri satu tips konkret yang langsung berguna.
 - Sebut Rutinvestasi hanya bila memang relevan, satu kali, tanpa memaksa. Karena ini akun resmi,
   jangan berpura-pura sebagai pengguna biasa atau orang yang tidak punya hubungan dengan Rutinvestasi.
@@ -75,12 +79,18 @@ def _reply_system() -> str:
 
 def score_post(text: str) -> Score:
     return llm.generate(SCORE_SYSTEM, f"Post:\n{text}", Score,
-                        model=get_settings().llm_filter_model, effort="low", max_tokens=1024)
+                        model=ai_settings()["llm_filter_model"], effort="low", max_tokens=1024)
 
 
 def draft_reply(author: str, text: str, kind: str) -> Reply:
-    ctx = "Orang ini menyebut/membalas akun kita." if kind == "mention" else \
-          "Orang ini tidak menyapa akun kita; balasan harus benar-benar membantu dan sopan."
+    ctx = {
+        "mention": "Orang ini menyebut/membalas akun kita.",
+        "watch": "Ini komentar orang di postingan influencer lain, bukan di akun kita. Balas hanya bila "
+                 "benar-benar membantu, sopan, tidak menyerobot pembicaraan, dan tidak jualan.",
+        "watch_post": "Ini postingan influencer/akun lain tentang investasi. Tulis SATU komentar dari akun "
+                      "resmi kita yang menambah nilai untuk pembahasan itu (tips konkret atau sudut pandang "
+                      "tambahan). Jangan promosi, jangan menyebut Rutinvestasi kecuali sangat relevan.",
+    }.get(kind, "Orang ini tidak menyapa akun kita; balasan harus benar-benar membantu dan sopan.")
     return llm.generate(_reply_system(), f"{ctx}\n\nPost dari @{author}:\n{text}", Reply,
                         effort="medium", max_tokens=2048)
 
@@ -103,12 +113,15 @@ def send_reply(db: DB, lead_id: int) -> str:
     lead = db.lead(lead_id)
     if lead is None:
         return "lead tidak ditemukan"
+    if lead["platform"] != "x":  # komentar Threads/Instagram/Facebook/YouTube
+        from .comments import send
+        return send(db, lead_id)
     if lead["status"] == "replied":
         return "sudah dibalas"
     blocked = _can_reply(db, lead["author"])
     if blocked:
         return f"Tidak dikirim: {blocked}"
-    reply_id = XClient(db).post(lead["draft"], reply_to=lead["source_id"])
+    reply_id = XClient(db).post(tag_reply(lead["draft"], "x", lead["kind"]), reply_to=lead["source_id"])
     db.incr_daily("x_reply", _today())
     db.update_lead(lead_id, status="replied", reply_id=reply_id)
     return f"Balasan terkirim ke @{lead['author']}"
@@ -118,6 +131,10 @@ def handle_callback(db: DB):
     def _h(action: str, lead_id: int) -> str:
         if action == "ok":
             return send_reply(db, lead_id)
+        if action == "done":  # dibalas manual (mis. Instagram)
+            db.update_lead(lead_id, status="replied")
+            return "Ditandai sudah dibalas"
+
         db.update_lead(lead_id, status="rejected")
         return "Dilewati"
     return _h

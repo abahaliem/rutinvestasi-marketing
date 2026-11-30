@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard",
+      "runtimeExecutable": ".venv\\Scripts\\rmkt.exe",
+      "runtimeArgs": ["dashboard", "--host", "127.0.0.1", "--port", "8081"],
+      "port": 8081,
+      "autoPort": false
+    }
+  ]
+}

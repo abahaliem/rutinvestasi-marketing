@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, errText } from '../api'
+import AISettings from '../components/AISettings.vue'
 
 const settings = ref<Record<string, string | number | boolean> | null>(null)
 const brand = ref<Record<string, string | boolean> | null>(null)
@@ -8,17 +9,27 @@ const error = ref('')
 
 const LABELS: Record<string, string> = {
   site_url: 'Situs',
+  utm_enabled: 'Link pelacak UTM',
+  metrics_days: 'Ambil metrik postingan (hari terakhir)',
+  metrics_feedback: 'AI belajar dari performa konten',
   timezone: 'Zona waktu',
-  llm_provider: 'Penyedia AI',
-  llm_model: 'Model penulis',
-  llm_filter_model: 'Model penyaring lead',
   content_generate_at: 'Jam buat konten',
   content_publish_at: 'Jam terbit',
   content_auto_publish: 'Terbit otomatis',
   x_mention_autoreply: 'Balas mention otomatis',
   x_lead_search_enabled: 'Cari lead di X',
+  threads_lead_search_enabled: 'Cari lead di Threads',
+  youtube_lead_search_enabled: 'Cari lead di YouTube',
+  instagram_lead_search_enabled: 'Cari lead di Instagram',
+  bluesky_lead_search_enabled: 'Cari lead di Bluesky',
   x_max_replies_per_day: 'Maks balasan X per hari',
+  comment_autoreply: 'Balas komentar otomatis',
+  comment_max_replies_per_day: 'Maks balasan komentar per platform per hari',
   tiktok_privacy_level: 'Privasi video TikTok',
+  youtube_privacy_status: 'Privasi video YouTube',
+  threads_configured: 'App Threads',
+  meta_configured: 'App Meta (Facebook & Instagram)',
+  youtube_configured: 'OAuth client YouTube',
   website_endpoint_configured: 'Endpoint artikel website',
   telegram_configured: 'Bot Telegram',
 }
@@ -36,8 +47,9 @@ onMounted(async () => {
 <template>
   <div class="stack">
     <h1>Pengaturan</h1>
-    <p class="muted">Nilai di bawah dibaca dari file <code>.env</code> di server. Ubah di sana lalu restart service.</p>
+    <p class="muted">Pengaturan AI bisa diubah langsung di bawah. Pengaturan lain dibaca dari file <code>.env</code> di server; ubah di sana lalu restart service.</p>
     <p v-if="error" class="card err" role="alert">{{ error }}</p>
+    <AISettings />
 
     <section v-if="settings" class="card">
       <dl class="kv">
@@ -47,6 +59,9 @@ onMounted(async () => {
       </dl>
       <p v-if="settings.tiktok_privacy_level === 'SELF_ONLY'" class="note">
         Video TikTok masih terbit privat. Ubah ke PUBLIC_TO_EVERYONE setelah aplikasi lolos audit TikTok.
+      </p>
+      <p v-if="settings.youtube_privacy_status === 'private'" class="note">
+        Video YouTube masih terbit privat. Ubah YOUTUBE_PRIVACY_STATUS ke public setelah project Google lolos audit API YouTube.
       </p>
     </section>
 

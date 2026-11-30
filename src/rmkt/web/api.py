@@ -1,6 +1,6 @@
 """API untuk dashboard (Vue 3) + penyaji file hasil build dashboard.
 
-Jalankan: `rmkt dashboard` (default 127.0.0.1:8080). Pasang di belakang reverse proxy
+Jalankan: `rmkt dashboard` (default 127.0.0.1:8081). Pasang di belakang reverse proxy
 HTTPS (nginx/caddy). Semua endpoint /api butuh header `Authorization: Bearer <DASHBOARD_TOKEN>`.
 """
 from __future__ import annotations
@@ -13,22 +13,30 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import pipeline
+from .. import metrics, pipeline
 from ..brand import get_brand
-from ..config import get_settings
+from .. import llm
+from ..config import AI_PROVIDERS, ai_overrides, ai_settings, get_settings, save_ai_settings
 from ..content import generator
+from ..content import image as content_image
 from ..db import DB
-from ..leads import hunter
+from ..leads import comments, hunter, search
+from ..publish import bluesky, oauth
 
 log = logging.getLogger(__name__)
 DIST = Path(__file__).resolve().parents[3] / "dashboard" / "dist"
-CHANNELS = ("article", "x_thread", "tiktok")
+CHANNELS = generator.CHANNELS
+VIDEO_CHANNELS = ("tiktok", *generator.VIDEO_CHANNELS)
+PLATFORMS = ("x", "tiktok", "threads", "instagram", "facebook", "youtube", "bluesky")
+# Bluesky memakai OAuth AT Protocol (modul publish/bluesky.py), bukan penyedia di oauth.PROVIDERS.
+ATPROTO_PLATFORMS = ("bluesky",)
 
 
 # ------------------------------------------------------------------ auth
@@ -42,7 +50,7 @@ def require_token(request: Request) -> None:
 
 # ------------------------------------------------------------------ jobs
 
-JobName = Literal["generate", "publish", "mentions", "search"]
+JobName = Literal["generate", "publish", "mentions", "comments", "search", "metrics"]
 _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
 
@@ -82,6 +90,37 @@ class LeadEdit(BaseModel):
     draft: str
 
 
+class LeadBulk(BaseModel):
+    ids: list[int]
+
+
+class WatchIn(BaseModel):
+    platform: Literal["x", "threads", "youtube", "bluesky"]
+    handle: str
+    label: str = ""
+
+
+class WatchPatch(BaseModel):
+    active: bool
+
+
+class AISettingsIn(BaseModel):
+    llm_provider: str
+    llm_base_url: str = ""
+    llm_model: str
+    llm_filter_model: str = ""
+    # None = tidak diubah, "" = hapus key dari dashboard (kembali ke .env), lainnya = key baru
+    llm_api_key: str | None = None
+
+
+class BlueskyLogin(BaseModel):
+    handle: str
+
+
+class _Ping(BaseModel):
+    ok: bool
+
+
 # ------------------------------------------------------------------ app
 
 def create_app(db: DB | None = None) -> FastAPI:
@@ -95,7 +134,12 @@ def create_app(db: DB | None = None) -> FastAPI:
         d["issues"] = json.loads(r["issues"])
         if with_payload:
             d["payload"] = json.loads(r["payload"])
-            d["has_video"] = r["channel"] == "tiktok" and pipeline.video_path(r["day"]).exists()
+            d["has_video"] = r["channel"] in VIDEO_CHANNELS and pipeline.video_path(r["day"]).exists()
+            d["has_image"] = (r["channel"] in generator.IMAGE_CHANNELS
+                              and content_image.image_path(r["day"]).exists())
+            meta = content_image.load_brief(db, r["day"]) if r["channel"] in generator.IMAGE_CHANNELS else None
+            d["image"] = ({k: meta.get(k, "") for k in ("headline", "highlight", "alt_text", "credit")}
+                          if meta else None)
         return d
 
     def get_content(content_id: int):
@@ -138,9 +182,11 @@ def create_app(db: DB | None = None) -> FastAPI:
 
         def login(platform: str) -> dict:
             tok = db.load_token(platform)
+            configured = (platform in ATPROTO_PLATFORMS
+                          or oauth.PROVIDERS[oauth.AUTH_FOR[platform]].configured())
             if not tok:
-                return {"connected": False}
-            return {"connected": True, "username": tok.get("username"),
+                return {"connected": False, "configured": configured}
+            return {"connected": True, "configured": configured, "username": tok.get("username"),
                     "refreshable": bool(tok.get("refresh_token"))}
 
         return {
@@ -152,7 +198,7 @@ def create_app(db: DB | None = None) -> FastAPI:
             "leads": leads,
             "replies_today": db.daily_count("x_reply", today.isoformat()),
             "reply_quota": s.x_max_replies_per_day,
-            "logins": {"x": login("x"), "tiktok": login("tiktok")},
+            "logins": {p: login(p) for p in PLATFORMS},
             "schedule": {"generate_at": s.content_generate_at, "publish_at": s.content_publish_at,
                          "auto_publish": s.content_auto_publish},
         }
@@ -218,9 +264,27 @@ def create_app(db: DB | None = None) -> FastAPI:
     def video(content_id: int):
         r = get_content(content_id)
         p = pipeline.video_path(r["day"])
-        if r["channel"] != "tiktok" or not p.exists():
+        if r["channel"] not in VIDEO_CHANNELS or not p.exists():
             raise HTTPException(404, "video belum ada")
         return FileResponse(p, media_type="video/mp4")
+
+    @app.get("/api/content/{content_id}/image", dependencies=auth)
+    def content_image_file(content_id: int):
+        r = get_content(content_id)
+        p = content_image.image_path(r["day"])
+        if r["channel"] not in generator.IMAGE_CHANNELS or not p.exists():
+            raise HTTPException(404, "gambar belum ada")
+        return FileResponse(p, media_type="image/jpeg")
+
+    # Gambar publik untuk Threads (mengambil gambar lewat URL). Nama file acak per hari,
+    # hanya gambar yang terdaftar yang bisa diakses.
+    @app.get("/media/{name}", include_in_schema=False)
+    def public_media(name: str):
+        day = db.get(f"media:{name}")
+        p = content_image.image_path(day) if day else None
+        if not p or not p.exists():
+            raise HTTPException(404, "tidak ada")
+        return FileResponse(p, media_type="image/jpeg")
 
     # ---------------- lead ----------------
     @app.get("/api/leads", dependencies=auth)
@@ -240,7 +304,9 @@ def create_app(db: DB | None = None) -> FastAPI:
         if r["status"] == "replied":
             raise HTTPException(409, "sudah dibalas")
         from .. import guardrails
-        issues = guardrails.check_text(body.draft) + guardrails.check_x_posts([body.draft])
+        issues = guardrails.check_text(body.draft)
+        if r["platform"] == "x":
+            issues += guardrails.check_x_posts([body.draft])
         if issues:
             raise HTTPException(422, "; ".join(issues))
         db.update_lead(lead_id, draft=body.draft)
@@ -252,11 +318,81 @@ def create_app(db: DB | None = None) -> FastAPI:
         msg = hunter.send_reply(db, lead_id)
         return {"message": msg, "lead": dict(db.lead(lead_id))}
 
+    # Kirim/lewati banyak sekaligus. Tetap persetujuan manusia: hanya id yang dipilih di dashboard.
+    @app.post("/api/leads-bulk/send", dependencies=auth)
+    def bulk_send(body: LeadBulk):
+        results = []
+        for lead_id in body.ids[:50]:
+            r = db.lead(lead_id)
+            if r is None or r["status"] != "pending":
+                results.append({"id": lead_id, "ok": False, "message": "bukan lead yang menunggu"})
+                continue
+            if r["platform"] == "instagram" and r["kind"] == "search":
+                results.append({"id": lead_id, "ok": False, "message": "Instagram dibalas manual"})
+                continue
+            try:
+                msg = hunter.send_reply(db, lead_id)
+            except Exception as e:
+                msg = f"gagal: {str(e)[:200]}"
+            results.append({"id": lead_id, "ok": db.lead(lead_id)["status"] == "replied", "message": msg})
+        return {"sent": sum(r["ok"] for r in results), "results": results}
+
+    @app.post("/api/leads-bulk/skip", dependencies=auth)
+    def bulk_skip(body: LeadBulk):
+        n = 0
+        for lead_id in body.ids[:200]:
+            r = db.lead(lead_id)
+            if r is not None and r["status"] == "pending":
+                db.update_lead(lead_id, status="rejected")
+                n += 1
+        return {"skipped": n}
+
+    # ---------------- daftar pantauan influencer ----------------
+    @app.get("/api/watchlist", dependencies=auth)
+    def watchlist():
+        return db.watchlist()
+
+    @app.post("/api/watchlist", dependencies=auth)
+    def add_watch(body: WatchIn):
+        handle = body.handle.strip().removeprefix("https://").removeprefix("www.")
+        for prefix in ("x.com/", "twitter.com/", "threads.com/", "threads.net/", "youtube.com/", "bsky.app/profile/"):
+            handle = handle.removeprefix(prefix)
+        handle = handle.strip("/").split("/")[0].split("?")[0]
+        if body.platform != "youtube":
+            handle = handle.lstrip("@")
+        if not handle:
+            raise HTTPException(422, "username atau channel kosong")
+        if db.add_watch(body.platform, handle, body.label.strip()) is None:
+            raise HTTPException(409, "akun ini sudah ada di daftar")
+        return db.watchlist()
+
+    @app.patch("/api/watchlist/{watch_id}", dependencies=auth)
+    def patch_watch(watch_id: int, body: WatchPatch):
+        db.set_watch_active(watch_id, body.active)
+        return db.watchlist()
+
+    @app.delete("/api/watchlist/{watch_id}", dependencies=auth)
+    def delete_watch(watch_id: int):
+        db.delete_watch(watch_id)
+        return db.watchlist()
+
+    @app.post("/api/leads/{lead_id}/done", dependencies=auth)
+    def lead_done(lead_id: int):
+        """Tandai sudah dibalas manual (Instagram tidak mengizinkan balasan lewat API)."""
+        get_lead(lead_id)
+        db.update_lead(lead_id, status="replied")
+        return dict(db.lead(lead_id))
+
     @app.post("/api/leads/{lead_id}/skip", dependencies=auth)
     def skip_lead(lead_id: int):
         get_lead(lead_id)
         db.update_lead(lead_id, status="rejected")
         return dict(db.lead(lead_id))
+
+    # ---------------- performa ----------------
+    @app.get("/api/performance", dependencies=auth)
+    def performance(days: int = 30):
+        return metrics.summary(db, max(1, min(days, 90)))
 
     # ---------------- job manual ----------------
     @app.get("/api/jobs", dependencies=auth)
@@ -270,9 +406,93 @@ def create_app(db: DB | None = None) -> FastAPI:
             "generate": lambda: pipeline.run_generate(db),
             "publish": lambda: pipeline.run_publish(db),
             "mentions": lambda: hunter.scan_mentions(db),
-            "search": lambda: hunter.scan_search(db),
+            "comments": lambda: comments.scan_comments(db),
+            "search": lambda: search.scan_all(db),
+            "metrics": lambda: metrics.refresh(db),
         }
         return _start_job(name, fns[name])
+
+    # ---------------- login akun platform (OAuth) ----------------
+    @app.post("/api/oauth/{platform}/start", dependencies=auth)
+    def oauth_start(platform: str):
+        if platform not in PLATFORMS:
+            raise HTTPException(404, "platform tidak dikenal")
+        if platform in ATPROTO_PLATFORMS:
+            raise HTTPException(409, "Bluesky login lewat /api/bluesky/login dengan handle")
+        try:
+            return {"url": oauth.begin_login(db, platform)}
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+
+    @app.delete("/api/oauth/{platform}", dependencies=auth)
+    def oauth_disconnect(platform: str):
+        if platform not in PLATFORMS:
+            raise HTTPException(404, "platform tidak dikenal")
+        # Facebook dan Instagram memakai satu login Meta: putuskan keduanya.
+        targets = ("facebook", "instagram") if oauth.AUTH_FOR.get(platform) == "meta" else (platform,)
+        for p in targets:
+            db.delete_token(p)
+        return {"disconnected": list(targets)}
+
+    # ---- Bluesky: OAuth AT Protocol (PAR + PKCE + DPoP) ----
+    @app.post("/api/bluesky/login", dependencies=auth)
+    def bluesky_login(body: BlueskyLogin):
+        if not body.handle.strip():
+            raise HTTPException(422, "isi handle Bluesky, mis. rutinvestasi.bsky.social")
+        try:
+            return {"url": bluesky.begin_login(db, body.handle)}
+        except Exception as e:
+            log.warning("mulai login Bluesky gagal: %s", type(e).__name__)
+            raise HTTPException(422, str(e)[:300])
+
+    # Dokumen publik yang diambil server Bluesky (tanpa token dashboard).
+    @app.get("/oauth/bluesky/client-metadata.json", include_in_schema=False)
+    def bluesky_client_metadata():
+        return bluesky.client_metadata()
+
+    @app.get("/oauth/bluesky/jwks.json", include_in_schema=False)
+    def bluesky_jwks():
+        return bluesky.jwks()
+
+    @app.get("/oauth/bluesky/callback", include_in_schema=False)
+    def bluesky_callback(state: str = "", code: str = "", iss: str = "", error: str = "",
+                         error_description: str = ""):
+        # Alamat absolut: callback loopback datang di 127.0.0.1, dashboard mungkin di localhost.
+        def back(ok: bool, msg: str):
+            base = get_settings().dashboard_public_url.rstrip("/")
+            return RedirectResponse(f"{base}/?" + urlencode({"oauth": "bluesky", "ok": int(ok), "msg": msg[:300]}),
+                                    status_code=303)
+        if error or not code:
+            db.pop(f"oauth_state:{state}")
+            return back(False, f"Login dibatalkan atau ditolak: {error_description or error or 'tanpa kode'}")
+        try:
+            return back(True, bluesky.complete_login(db, state, code, iss))
+        except Exception as e:
+            log.warning("login Bluesky gagal: %s", type(e).__name__)
+            return back(False, f"Login gagal: {str(e)[:200]}")
+
+    # Halaman redirect dari platform. Tanpa token dashboard (browser datang dari situs platform);
+    # keamanannya dari `state` acak sekali pakai yang hanya dibuat lewat /api/oauth/.../start.
+    @app.get("/oauth/{provider}/callback", include_in_schema=False)
+    def oauth_callback(provider: str, state: str = "", code: str = "", error: str = "",
+                       error_description: str = ""):
+        def back(ok: bool, msg: str):
+            return RedirectResponse("/?" + urlencode({"oauth": provider, "ok": int(ok), "msg": msg[:300]}),
+                                    status_code=303)
+
+        if provider not in oauth.PROVIDERS:
+            raise HTTPException(404, "platform tidak dikenal")
+        if error or not code:
+            db.pop(f"oauth_state:{state}")
+            return back(False, f"Login dibatalkan atau ditolak: {error_description or error or 'tanpa kode'}")
+        try:
+            return back(True, oauth.complete_login(db, provider, state, code))
+        except Exception as e:
+            log.warning("login %s gagal: %s", provider, type(e).__name__)
+            detail = str(e)
+            if hasattr(e, "response"):  # httpx.HTTPStatusError: jangan tampilkan URL bertoken
+                detail = f"platform menolak penukaran kode (HTTP {e.response.status_code})"
+            return back(False, f"Login gagal: {detail}")
 
     # ---------------- brand & pengaturan ----------------
     @app.get("/api/brand")
@@ -293,20 +513,95 @@ def create_app(db: DB | None = None) -> FastAPI:
         # Hanya nilai yang tidak rahasia.
         return {
             "site_url": s.site_url,
+            "utm_enabled": s.utm_enabled,
+            "metrics_days": s.metrics_days,
+            "metrics_feedback": s.metrics_feedback,
             "timezone": s.tz_name,
-            "llm_provider": s.llm_provider,
-            "llm_model": s.llm_model,
-            "llm_filter_model": s.llm_filter_model,
             "content_generate_at": s.content_generate_at,
             "content_publish_at": s.content_publish_at,
             "content_auto_publish": s.content_auto_publish,
             "x_mention_autoreply": s.x_mention_autoreply,
             "x_lead_search_enabled": s.x_lead_search_enabled,
+            "threads_lead_search_enabled": s.threads_lead_search_enabled,
+            "youtube_lead_search_enabled": s.youtube_lead_search_enabled,
+            "instagram_lead_search_enabled": s.instagram_lead_search_enabled,
+            "bluesky_lead_search_enabled": s.bluesky_lead_search_enabled,
             "x_max_replies_per_day": s.x_max_replies_per_day,
+            "comment_autoreply": s.comment_autoreply,
+            "comment_max_replies_per_day": s.comment_max_replies_per_day,
             "tiktok_privacy_level": s.tiktok_privacy_level,
+            "youtube_privacy_status": s.youtube_privacy_status,
+            "threads_configured": bool(s.threads_app_id and s.threads_app_secret),
+            "meta_configured": bool(s.meta_app_id and s.meta_app_secret),
+            "youtube_configured": bool(s.youtube_client_id and s.youtube_client_secret),
             "website_endpoint_configured": bool(s.website_publish_url),
             "telegram_configured": bool(s.telegram_bot_token and s.telegram_chat_id),
         }
+
+    # ---------------- pengaturan AI (bisa diisi dari dashboard) ----------------
+    def ai_view() -> dict:
+        ai, over = ai_settings(), ai_overrides()
+        key = ai["llm_api_key"]
+        return {
+            "llm_provider": ai["llm_provider"],
+            "llm_base_url": ai["llm_base_url"],
+            "llm_model": ai["llm_model"],
+            "llm_filter_model": ai["llm_filter_model"],
+            # API key tidak pernah dikirim ke browser: hanya status dan 4 karakter terakhir.
+            "api_key_set": bool(key),
+            "api_key_hint": f"…{key[-4:]}" if len(key) >= 12 else "",
+            "from_dashboard": sorted(over),
+        }
+
+    @app.get("/api/settings/ai", dependencies=auth)
+    def get_ai():
+        return ai_view()
+
+    @app.put("/api/settings/ai", dependencies=auth)
+    def put_ai(body: AISettingsIn):
+        provider = body.llm_provider.strip()
+        if provider not in AI_PROVIDERS:
+            raise HTTPException(422, f"penyedia harus salah satu dari: {', '.join(AI_PROVIDERS)}")
+        base = body.llm_base_url.strip()
+        if provider == "openai_compatible" and not base:
+            raise HTTPException(422, "endpoint wajib diisi untuk penyedia OpenAI-compatible")
+        if base and not base.startswith(("https://", "http://")):
+            raise HTTPException(422, "endpoint harus diawali https:// atau http://")
+        if not body.llm_model.strip():
+            raise HTTPException(422, "model wajib diisi")
+        values: dict[str, str | None] = {
+            "llm_provider": provider, "llm_base_url": base, "llm_model": body.llm_model.strip(),
+            "llm_filter_model": body.llm_filter_model.strip() or body.llm_model.strip(),
+        }
+        if body.llm_api_key is not None:
+            values["llm_api_key"] = body.llm_api_key.strip() or None
+        save_ai_settings(values)
+        log.info("pengaturan AI diubah dari dashboard: %s", ", ".join(k for k in values if k != "llm_api_key"))
+        return ai_view()
+
+    @app.delete("/api/settings/ai", dependencies=auth)
+    def reset_ai():
+        """Hapus semua nilai AI dari dashboard; kembali memakai .env."""
+        save_ai_settings({k: None for k in ("llm_provider", "llm_base_url", "llm_api_key", "llm_model",
+                                            "llm_filter_model")})
+        return ai_view()
+
+    @app.post("/api/settings/ai/test", dependencies=auth)
+    def test_ai():
+        """Panggilan kecil untuk memastikan endpoint, key, dan model bekerja."""
+        ai = ai_settings()
+        if ai["llm_provider"] == "anthropic" and not ai["llm_api_key"]:
+            return {"ok": False, "message": "API key belum diisi. Tempel key dari console.anthropic.com lalu Simpan."}
+        t0 = time.time()
+        try:
+            llm.generate("Balas dengan JSON sesuai schema.", "Jawab ok=true.", _Ping, effort="low", max_tokens=512)
+        except Exception as e:
+            msg = str(e)
+            ai = ai_settings()
+            if ai["llm_api_key"]:
+                msg = msg.replace(ai["llm_api_key"], "***")  # jangan bocorkan key di pesan error
+            return {"ok": False, "message": f"{type(e).__name__}: {msg[:300]}"}
+        return {"ok": True, "message": f"Terhubung ({time.time() - t0:.1f} detik)"}
 
     # ---------------- file dashboard (SPA) ----------------
     if DIST.exists():
