@@ -85,8 +85,8 @@ class Settings(BaseSettings):
 
     tts_voice: str = "id-ID-GadisNeural"
 
-    # Foto stok untuk gambar konten (gratis: https://www.pexels.com/api/). Kosong = latar brand polos.
-    pexels_api_key: str = ""
+    # Foto stok untuk gambar konten (gratis: https://pixabay.com/api/docs/). Kosong = latar brand polos.
+    pixabay_api_key: str = ""
 
     # Dashboard web (Vue 3). Token panjang acak, mis. `openssl rand -hex 32`.
     dashboard_token: str = ""
