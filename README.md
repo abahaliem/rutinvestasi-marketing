@@ -211,8 +211,33 @@ sudo cp deploy/rmkt-dashboard.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now rmkt-dashboard
 ```
 
-Dashboard mendengar di `127.0.0.1:8081`. Buka ke internet hanya lewat reverse proxy HTTPS, misalnya
-Caddy (`deploy/Caddyfile.example`). Login memakai `DASHBOARD_TOKEN`.
+Dashboard mendengar di `127.0.0.1:8081`. Buka ke internet hanya lewat reverse proxy HTTPS. Login
+memakai `DASHBOARD_TOKEN`.
+
+Produksi berjalan di `https://mkt.rutinvestasi.com`, satu server dengan web utama tapi folder,
+user (`rmkt`, tanpa shell login), dan site Nginx terpisah. Service dibatasi memori dan diperketat
+systemd supaya tidak mengganggu web utama. Nginx (rate limit, header keamanan, CSP, `.env`
+tidak pernah disajikan) dengan HTTPS dari certbot:
+
+```bash
+sudo cp deploy/nginx-rmkt-proxy.conf /etc/nginx/rmkt-proxy.conf
+sudo cp deploy/nginx-mkt.conf /etc/nginx/sites-available/mkt
+sudo ln -s /etc/nginx/sites-available/mkt /etc/nginx/sites-enabled/mkt
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d mkt.rutinvestasi.com --redirect
+```
+
+Lalu tambahkan `add_header Strict-Transport-Security "max-age=31536000" always;` di blok 443.
+fail2ban memblokir IP yang berulang kali salah token (401/403) atau kena batas laju (429):
+
+```bash
+sudo cp deploy/fail2ban-rmkt-dashboard.conf /etc/fail2ban/filter.d/rmkt-dashboard.conf
+printf '[rmkt-dashboard]\nenabled = true\nport = http,https\nfilter = rmkt-dashboard\nlogpath = /var/log/nginx/mkt.access.log\nmaxretry = 10\nfindtime = 10m\nbantime = 1h\n' \
+  | sudo tee /etc/fail2ban/jail.d/rmkt-dashboard.conf
+sudo fail2ban-client reload
+```
+
+Untuk alternatif Caddy lihat `deploy/Caddyfile.example`.
 
 Pengembangan lokal: jalankan `rmkt dashboard`, lalu `npm run dev` di folder `dashboard/`
 (Vite mem-proxy `/api` ke port 8081).

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api, errText, notify } from '../api'
+import { api, ask, errText, notify } from '../api'
 
 interface AIView {
   llm_provider: string; llm_base_url: string; llm_model: string; llm_filter_model: string
@@ -62,7 +62,8 @@ async function save(clearKey = false) {
   }
 }
 async function resetToEnv() {
-  if (!confirm('Hapus semua pengaturan AI dari dashboard dan kembali memakai nilai di .env?')) return
+  if (!(await ask({ title: 'Kembali ke pengaturan .env?', body: 'Semua pengaturan AI yang disimpan dari dashboard akan dihapus.',
+    ok: 'Hapus pengaturan', danger: true }))) return
   try { fill(await api.del<AIView>('/settings/ai')); notify('Kembali memakai .env') } catch (e) { notify(errText(e), true) }
 }
 async function runTest() {

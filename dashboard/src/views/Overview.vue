@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { api, CHANNEL_LABEL, errText, notify, PLATFORM_AUTH, PLATFORM_LABEL, type Channel, type Job, type Platform, type Summary } from '../api'
+import { api, ask, CHANNEL_LABEL, errText, notify, PLATFORM_AUTH, PLATFORM_LABEL, type Channel, type Job, type Platform, type Summary } from '../api'
 import BarChart from '../components/BarChart.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import ContentDialog from '../components/ContentDialog.vue'
@@ -47,8 +47,10 @@ async function connect(p: Platform) {
 }
 async function disconnect(p: Platform) {
   const meta = PLATFORM_AUTH[p] === 'meta'
-  if (!confirm(meta ? 'Putuskan Facebook Page dan Instagram? Keduanya memakai satu login Meta.'
-    : `Putuskan akun ${PLATFORM_LABEL[p]}? Konten tidak akan terbit ke sana sampai login lagi.`)) return
+  const yes = await ask(meta
+    ? { title: 'Putuskan Facebook dan Instagram?', body: 'Keduanya memakai satu login Meta.', ok: 'Putuskan', danger: true }
+    : { title: `Putuskan ${PLATFORM_LABEL[p]}?`, body: 'Konten tidak akan terbit ke sana sampai login lagi.', ok: 'Putuskan', danger: true })
+  if (!yes) return
   try {
     await api.del(`/oauth/${p}`)
     notify(meta ? 'Facebook dan Instagram diputuskan' : `${PLATFORM_LABEL[p]} diputuskan`)

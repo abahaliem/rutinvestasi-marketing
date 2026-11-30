@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { api, CHANNEL_LABEL, errText, fmtDay, notify, type ContentDetail } from '../api'
+import { api, ask, CHANNEL_LABEL, errText, fmtDay, notify, type ContentDetail } from '../api'
 import StatusBadge from './StatusBadge.vue'
 
 const props = defineProps<{ id: number }>()
@@ -57,8 +57,8 @@ async function act(fn: () => Promise<unknown>, ok: string) {
 const save = () => act(() => api.put(`/content/${props.id}`, { payload: draft.value }), 'Perubahan disimpan dan diperiksa ulang')
 const approve = () => act(() => api.post(`/content/${props.id}/approve`), 'Disetujui, terbit sesuai jadwal')
 const reject = () => act(() => api.post(`/content/${props.id}/reject`), 'Konten dibuang')
-const publishNow = () => {
-  if (!confirm('Terbitkan konten ini sekarang ke platform?')) return
+const publishNow = async () => {
+  if (!(await ask({ title: 'Terbitkan sekarang?', body: 'Konten ini langsung dikirim ke platform.', ok: 'Terbitkan' }))) return
   act(() => api.post(`/content/${props.id}/publish`), 'Penerbitan dimulai')
 }
 

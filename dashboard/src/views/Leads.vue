@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { api, errText, fmtTime, notify, type Lead } from '../api'
+import { api, ask, errText, fmtTime, notify, type Lead } from '../api'
 import StatusBadge from '../components/StatusBadge.vue'
 import WatchList from '../components/WatchList.vue'
 
@@ -99,7 +99,8 @@ const bulkBusy = ref(false)
 async function bulk(action: 'send' | 'skip') {
   const ids = [...selected.value]
   if (!ids.length) return
-  if (action === 'send' && !confirm(`Kirim ${ids.length} balasan yang dipilih?`)) return
+  if (action === 'send' && !(await ask({ title: `Kirim ${ids.length} balasan?`,
+    body: 'Balasan yang dipilih langsung dikirim ke platform.', ok: 'Kirim' }))) return
   bulkBusy.value = true
   try {
     // simpan dulu draft yang diedit

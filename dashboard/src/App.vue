@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { api, errText, setToken, toast, token } from './api'
+import { api, ApiError, errText, setToken, toast, token } from './api'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 
 const LOGO = '/api/brand/logo'
 const input = ref('')
@@ -15,7 +16,7 @@ async function login() {
     await api.get('/summary')
     input.value = ''
   } catch (e) {
-    loginError.value = errText(e)
+    loginError.value = e instanceof ApiError && e.status === 401 ? 'Kode akses salah.' : errText(e)
     setToken('')
   } finally {
     checking.value = false
@@ -37,10 +38,10 @@ const nav = [
       <img :src="LOGO" alt="" width="56" height="56" class="logo" />
       <div>
         <h1>Rutinvestasi Marketing</h1>
-        <p class="muted">Masukkan token dashboard (DASHBOARD_TOKEN di server).</p>
+        <p class="muted">Masukkan kode akses dashboard.</p>
       </div>
       <div class="field">
-        <label for="tok">Token</label>
+        <label for="tok">Kode akses</label>
         <input id="tok" v-model="input" class="input" type="password" autocomplete="current-password" required />
       </div>
       <p v-if="loginError" class="error" role="alert">{{ loginError }}</p>
@@ -64,6 +65,7 @@ const nav = [
     </main>
   </div>
 
+  <ConfirmDialog />
   <div v-if="toast" class="toast" :class="{ error: toast.error }" role="status">{{ toast.text }}</div>
 </template>
 
