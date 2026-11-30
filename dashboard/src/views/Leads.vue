@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api, errText, fmtTime, notify, type Lead } from '../api'
 import StatusBadge from '../components/StatusBadge.vue'
+import WatchList from '../components/WatchList.vue'
 
 const leads = ref<Lead[]>([])
 const status = ref('pending')
@@ -10,6 +11,17 @@ const busy = ref<number | null>(null)
 const error = ref('')
 
 const xLen = (t: string) => t.replace(/https?:\/\/\S+/g, 'x'.repeat(23)).length
+// Batas balasan per platform (X dihitung dengan aturan URL 23 karakter).
+const LIMIT: Record<string, number> = { x: 280, threads: 480, instagram: 600, facebook: 600, youtube: 600, bluesky: 300 }
+const PLATFORM: Record<string, string> = {
+  x: 'X', threads: 'Threads', instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube', bluesky: 'Bluesky',
+}
+const KIND: Record<string, string> = {
+  mention: 'Mention', search: 'Pencarian', comment: 'Komentar',
+  watch: 'Pantauan · balas komentar', watch_post: 'Pantauan · komentar kita',
+}
+const len = (l: Lead, t: string) => (l.platform === 'x' ? xLen(t) : t.length)
+const limit = (l: Lead) => LIMIT[l.platform] ?? 280
 
 async function load() {
   try {
@@ -35,6 +47,30 @@ async function send(l: Lead) {
   }
 }
 
+// Instagram tidak mengizinkan balasan ke postingan orang lain lewat API: salin draft, buka, tandai.
+const manual = (l: Lead) => l.platform === 'instagram' && l.kind === 'search'
+async function copyAndOpen(l: Lead) {
+  try {
+    await navigator.clipboard.writeText(drafts.value[l.id] ?? '')
+    notify('Draft disalin. Tempel sebagai komentar di Instagram.')
+  } catch {
+    notify('Gagal menyalin; salin draft secara manual.', true)
+  }
+  window.open(l.url, '_blank', 'noopener')
+}
+async function markDone(l: Lead) {
+  busy.value = l.id
+  try {
+    await api.post(`/leads/${l.id}/done`)
+    notify('Ditandai sudah dibalas')
+    await load()
+  } catch (e) {
+    notify(errText(e), true)
+  } finally {
+    busy.value = null
+  }
+}
+
 async function skip(l: Lead) {
   busy.value = l.id
   try {
@@ -47,7 +83,48 @@ async function skip(l: Lead) {
   }
 }
 
-watch(status, load)
+// ---- pilih banyak: kirim / lewati sekaligus (tetap persetujuan manusia) ----
+const selected = ref<Set<number>>(new Set())
+const selectable = computed(() => leads.value.filter((l) => l.status === 'pending' && !manual(l)))
+const allSelected = computed(() => selectable.value.length > 0 && selectable.value.every((l) => selected.value.has(l.id)))
+function toggleSel(id: number) {
+  const s = new Set(selected.value)
+  s.has(id) ? s.delete(id) : s.add(id)
+  selected.value = s
+}
+function toggleAll() {
+  selected.value = allSelected.value ? new Set() : new Set(selectable.value.map((l) => l.id))
+}
+const bulkBusy = ref(false)
+async function bulk(action: 'send' | 'skip') {
+  const ids = [...selected.value]
+  if (!ids.length) return
+  if (action === 'send' && !confirm(`Kirim ${ids.length} balasan yang dipilih?`)) return
+  bulkBusy.value = true
+  try {
+    // simpan dulu draft yang diedit
+    for (const id of ids) {
+      const l = leads.value.find((x) => x.id === id)
+      if (l && drafts.value[id] !== l.draft) await api.put(`/leads/${id}`, { draft: drafts.value[id] })
+    }
+    if (action === 'send') {
+      const r = await api.post<{ sent: number; results: { ok: boolean; message: string }[] }>('/leads-bulk/send', { ids })
+      const failed = r.results.filter((x) => !x.ok)
+      notify(`${r.sent} terkirim` + (failed.length ? `, ${failed.length} gagal: ${failed[0].message}` : ''), failed.length > 0)
+    } else {
+      const r = await api.post<{ skipped: number }>('/leads-bulk/skip', { ids })
+      notify(`${r.skipped} dilewati`)
+    }
+    selected.value = new Set()
+    await load()
+  } catch (e) {
+    notify(errText(e), true)
+  } finally {
+    bulkBusy.value = false
+  }
+}
+
+watch(status, () => { selected.value = new Set(); load() })
 onMounted(load)
 </script>
 
@@ -65,33 +142,50 @@ onMounted(load)
       </select>
     </div>
     <p class="muted">
-      Balasan ke orang yang tidak menyapa akun kita selalu dikirim manual dari sini atau dari Telegram,
-      sesuai aturan otomasi X. Mention ke akun kita dibalas otomatis.
+      Mention di X dan komentar di postingan kita (Threads, Instagram, Facebook, YouTube) dibalas otomatis.
+      Yang muncul di sini perlu dicek manusia: keluhan, hal sensitif, atau balasan yang ditahan pemeriksa.
+      Lead hasil pencarian (X, Threads, YouTube, Instagram, Bluesky) selalu dikirim manual, sesuai aturan otomasi
+      platform. Instagram tidak mengizinkan balasan lewat API: salin draft, buka postingannya, lalu tandai.
     </p>
+    <WatchList />
+    <div v-if="selectable.length" class="card row bulk">
+      <label class="row check"><input type="checkbox" :checked="allSelected" @change="toggleAll" /> Pilih semua</label>
+      <span class="muted">{{ selected.size }} dipilih</span>
+      <span class="spacer" />
+      <button class="btn" :disabled="!selected.size || bulkBusy" @click="bulk('skip')">Lewati yang dipilih</button>
+      <button class="btn primary" :disabled="!selected.size || bulkBusy" @click="bulk('send')">
+        {{ bulkBusy ? 'Memproses…' : `Kirim yang dipilih (${selected.size})` }}</button>
+    </div>
     <p v-if="error" class="card err" role="alert">{{ error }}</p>
     <p v-if="!leads.length && !error" class="card muted">Tidak ada lead di daftar ini.</p>
 
     <article v-for="l in leads" :key="l.id" class="card stack lead">
       <div class="row">
-        <strong>@{{ l.author }}</strong>
-        <span class="chip">{{ l.kind === 'mention' ? 'Mention' : 'Pencarian' }}</span>
-        <span class="chip">Skor {{ l.score }}/10</span>
+        <input v-if="l.status === 'pending' && !manual(l)" type="checkbox" :checked="selected.has(l.id)"
+          :aria-label="`Pilih ${l.author}`" @change="toggleSel(l.id)" />
+        <strong>{{ l.author.includes(' ') ? l.author : '@' + l.author }}</strong>
+        <span class="chip">{{ PLATFORM[l.platform] ?? l.platform }} · {{ KIND[l.kind] ?? l.kind }}</span>
+        <span v-if="l.kind !== 'comment' && l.kind !== 'watch_post'" class="chip">Skor {{ l.score }}/10</span>
         <StatusBadge :status="l.status" />
         <span class="spacer" />
         <span class="muted small">{{ fmtTime(l.created_at) }}</span>
-        <a :href="l.url" target="_blank" rel="noopener noreferrer">Buka di X ↗</a>
+        <a v-if="l.url" :href="l.url" target="_blank" rel="noopener noreferrer">Buka di {{ PLATFORM[l.platform] ?? l.platform }} ↗</a>
       </div>
       <blockquote>{{ l.text }}</blockquote>
       <p v-if="l.reason" class="muted small">Alasan AI: {{ l.reason }}</p>
       <div v-if="l.status === 'pending'" class="field">
-        <label :for="`d-${l.id}`">Draft balasan
-          <span :class="xLen(drafts[l.id] ?? '') > 280 ? 'over' : 'muted'">({{ xLen(drafts[l.id] ?? '') }}/280)</span></label>
+        <label :for="`d-${l.id}`">{{ l.kind === 'watch_post' ? 'Draft komentar kita di postingan ini' : 'Draft balasan' }}
+          <span :class="len(l, drafts[l.id] ?? '') > limit(l) ? 'over' : 'muted'">({{ len(l, drafts[l.id] ?? '') }}/{{ limit(l) }})</span></label>
         <textarea :id="`d-${l.id}`" v-model="drafts[l.id]" class="input" rows="3" />
       </div>
       <p v-else-if="l.draft" class="reply">↪ {{ l.draft }}</p>
       <div v-if="l.status === 'pending'" class="row">
         <button class="btn" :disabled="busy === l.id" @click="skip(l)">Lewati</button>
-        <button class="btn primary" :disabled="busy === l.id || !drafts[l.id]?.trim()" @click="send(l)">
+        <template v-if="manual(l)">
+          <button class="btn" :disabled="!drafts[l.id]?.trim()" @click="copyAndOpen(l)">Salin draft &amp; buka Instagram</button>
+          <button class="btn primary" :disabled="busy === l.id" @click="markDone(l)">Tandai sudah dibalas</button>
+        </template>
+        <button v-else class="btn primary" :disabled="busy === l.id || !drafts[l.id]?.trim()" @click="send(l)">
           {{ busy === l.id ? 'Mengirim…' : 'Kirim balasan' }}
         </button>
       </div>
@@ -101,6 +195,9 @@ onMounted(load)
 
 <style scoped>
 .narrow { width: auto; }
+.bulk { position: sticky; top: 8px; z-index: 2; padding: 12px 16px; }
+.check { gap: 8px; font-weight: 500; }
+input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--brand); }
 .chip { font-size: 12px; background: var(--surface-2); padding: 2px 9px; border-radius: 999px; }
 blockquote { margin: 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 0 10px 10px 0; white-space: pre-wrap; }
 .reply { margin: 0; white-space: pre-wrap; }

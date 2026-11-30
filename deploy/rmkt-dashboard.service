@@ -9,7 +9,7 @@ User=rmkt
 WorkingDirectory=/opt/rutinvestasi-marketing
 EnvironmentFile=/opt/rutinvestasi-marketing/.env
 # Hanya mendengar di localhost; buka ke internet lewat reverse proxy HTTPS.
-ExecStart=/opt/rutinvestasi-marketing/.venv/bin/rmkt dashboard --host 127.0.0.1 --port 8080
+ExecStart=/opt/rutinvestasi-marketing/.venv/bin/rmkt dashboard --host 127.0.0.1 --port 8081
 Restart=always
 RestartSec=10
 NoNewPrivileges=true

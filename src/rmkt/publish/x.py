@@ -35,17 +35,35 @@ class XClient:
     def username(self) -> str:
         return x_token(self.db)["username"]
 
-    def post(self, text: str, reply_to: str | None = None) -> str:
+    def upload_image(self, path, alt: str = "") -> str:
+        """Unggah gambar (maks 5 MB) lalu kembalikan media id. Butuh scope media.write."""
+        with open(path, "rb") as f:
+            media_id = self._req("POST", "/media/upload", data={"media_category": "tweet_image"},
+                                 files={"media": (getattr(path, "name", "image.jpg"), f, "image/jpeg")})["data"]["id"]
+        if alt:
+            self._req("POST", "/media/metadata", json={"id": media_id, "metadata": {"alt_text": {"text": alt[:1000]}}})
+        return media_id
+
+    def post(self, text: str, reply_to: str | None = None, media_ids: list[str] | None = None) -> str:
         body: dict = {"text": text}
         if reply_to:
             body["reply"] = {"in_reply_to_tweet_id": reply_to}
+        if media_ids:
+            body["media"] = {"media_ids": media_ids}
         return self._req("POST", "/tweets", json=body)["data"]["id"]
 
-    def post_thread(self, posts: list[str]) -> list[str]:
+    def post_thread(self, posts: list[str], image: dict | None = None) -> list[str]:
+        """Thread berantai; gambar (bila ada) menempel di post pertama."""
+        media = None
+        if image:
+            try:
+                media = [self.upload_image(image["path"], image.get("alt", ""))]
+            except Exception as e:  # thread tetap terbit tanpa gambar
+                log.warning("unggah gambar X gagal: %s", e)
         ids: list[str] = []
         prev = None
-        for p in posts:
-            prev = self.post(p, reply_to=prev)
+        for i, p in enumerate(posts):
+            prev = self.post(p, reply_to=prev, media_ids=media if i == 0 else None)
             ids.append(prev)
             time.sleep(2)
         return ids

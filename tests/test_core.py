@@ -76,8 +76,10 @@ def test_db_content_and_leads(tmp_path):
 
 # ---------------- generator checks ----------------
 
-def _pack(markdown_extra="", thread=None):
+def _pack(markdown_extra="", thread=None, headline="Pernah bingung total nilai aset kamu berapa?"):
     return generator.ContentPack(
+        image=generator.ImageBrief(photo_query="person counting money", headline=headline,
+                                   highlight="Nilai aset", alt_text="Orang menghitung uang di meja"),
         article=generator.Article(
             title="Kenapa investasi perlu dicatat", slug="kenapa-investasi-perlu-dicatat",
             meta_description="m", keywords=["catat investasi"],
@@ -89,11 +91,32 @@ def _pack(markdown_extra="", thread=None):
             scenes=[generator.Scene(narration="Catat semua investasi.", on_screen_text="Catat semuanya")],
             hashtags=["investasi"],
         ),
+        threads=["Pernah bingung total nilai aset kamu berapa?", "Coba catat semua di satu tempat. Kamu biasanya catat di mana?"],
+        instagram=generator.VideoCopy(caption="Simpan biar nggak lupa", hashtags=["investasi", "keuangan"]),
+        facebook=generator.VideoCopy(caption="Kamu sudah tahu nilai aset totalmu?", hashtags=["investasi"]),
+        youtube=generator.YouTubeCopy(title="Cara tahu nilai aset total", description="Nilai aset total.",
+                                      hashtags=["investasi"]),
     )
 
 
 def test_check_pack_clean():
     assert not any(generator.check_pack(_pack()).values())
+
+
+def test_pack_payloads_per_platform_text():
+    p = generator.pack_payloads(_pack())
+    assert set(p) == set(generator.CHANNELS)
+    assert p["threads"]["posts"] != p["x_thread"]["posts"]
+    assert p["instagram"]["caption"] != p["facebook"]["caption"]
+    assert p["youtube"] == {"title": "Cara tahu nilai aset total #Shorts", "caption": "Nilai aset total.",
+                            "hashtags": ["investasi"]}
+
+
+def test_check_pack_only_selected_channels():
+    pack = _pack()
+    pack.youtube.title = "Modal 10 juta"
+    assert "youtube" in generator.check_pack(pack)
+    assert "youtube" not in generator.check_pack(pack, generator.BASE_CHANNELS)
 
 
 def test_check_pack_flags_article_and_thread():
@@ -140,3 +163,32 @@ def test_brand_falls_back_to_official_defaults_offline(monkeypatch):
     assert b.logo_png is None and b.font("bold") == brand.FALLBACK_FONT
     assert brand.hex_rgb("#6D3BD6") == (0x6D, 0x3B, 0xD6)
     brand.get_brand.cache_clear()
+
+
+def test_image_text_checked_and_attached_to_article():
+    issues = generator.check_pack(_pack(headline="Modal 10 juta pasti untung"))
+    assert any(i.startswith("gambar: ") for i in issues["article"])
+
+
+def test_render_image_without_pexels(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from rmkt.config import get_settings
+    from rmkt.content import image
+    from rmkt.db import DB
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setenv("PEXELS_API_KEY", "")
+    get_settings.cache_clear()
+    monkeypatch.setattr(image, "get_brand", lambda: type("B", (), {
+        "primary": "#6D3BD6", "accent": "#F4B63F", "primary_deep": "#2A1270", "logo_png": None,
+        "font": lambda self, w: "tidak-ada.ttf"})())
+    db = DB(get_settings().db_path)
+    brief = _pack().image.model_dump()
+    image.save_brief(db, "2026-11-29", brief)
+    path = image.ensure_image(db, "2026-11-29")
+    get_settings.cache_clear()
+    assert Image.open(path).size == (1200, 675)
+    meta = image.load_brief(db, "2026-11-29")
+    assert meta["credit"] == "" and meta["public_name"].startswith("2026-11-29-")

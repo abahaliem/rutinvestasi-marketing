@@ -6,10 +6,10 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from . import pipeline
+from . import metrics, pipeline
 from .config import get_settings
 from .db import DB
-from .leads import hunter
+from .leads import comments, hunter, search
 from .notify import telegram
 
 log = logging.getLogger(__name__)
@@ -41,7 +41,12 @@ def main() -> None:
                   misfire_grace_time=3600, coalesce=True)
     sched.add_job(_safe("mentions", hunter.scan_mentions, db), "interval", minutes=15, id="mentions",
                   coalesce=True, max_instances=1)
-    sched.add_job(_safe("lead_search", hunter.scan_search, db), "interval", hours=2, id="lead_search",
+    sched.add_job(_safe("comments", comments.scan_comments, db), "interval", minutes=15, id="comments",
+                  coalesce=True, max_instances=1)
+    sched.add_job(_safe("lead_search", search.scan_all, db), "interval", hours=2, id="lead_search",
+                  coalesce=True, max_instances=1)
+
+    sched.add_job(_safe("metrics", metrics.refresh, db), "interval", hours=6, id="metrics",
                   coalesce=True, max_instances=1)
 
     handlers = {"lead": hunter.handle_callback(db), "content": pipeline.content_callback(db)}

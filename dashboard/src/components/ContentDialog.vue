@@ -11,17 +11,30 @@ const item = ref<ContentDetail | null>(null)
 const draft = ref<any>(null)
 const busy = ref(false)
 const videoUrl = ref('')
+const imageUrl = ref('')
 
 const editable = computed(() => item.value && item.value.status !== 'published')
 const dirty = computed(() => item.value && JSON.stringify(draft.value) !== JSON.stringify(item.value.payload))
 
 // Perkiraan panjang menurut X: URL dihitung 23 karakter.
 const xLen = (t: string) => t.replace(/https?:\/\/\S+/g, 'x'.repeat(23)).length
+// Batas per post: X 280 (URL dihitung 23), Threads 500 karakter biasa.
+const isThreads = computed(() => item.value?.channel === 'threads')
+const postLimit = computed(() => (isThreads.value ? 500 : 280))
+const postLen = (t: string) => (isThreads.value ? t.length : xLen(t))
+const minPosts = computed(() => (isThreads.value ? 1 : 3))
+const setTags = (e: Event) => {
+  draft.value.hashtags = (e.target as HTMLInputElement).value.split(/\s+/).map((h: string) => h.replace(/^#/, '')).filter(Boolean)
+}
 
 async function load() {
   item.value = await api.get<ContentDetail>(`/content/${props.id}`)
   // salinan biasa: structuredClone gagal pada proxy reaktif Vue
+  if (item.value.channel === 'facebook' && !item.value.payload.format) item.value.payload.format = 'image'
   draft.value = JSON.parse(JSON.stringify(item.value.payload))
+  if (item.value.has_image && !imageUrl.value) {
+    try { imageUrl.value = await api.blobUrl(`/content/${props.id}/image`) } catch { imageUrl.value = '' }
+  }
   if (item.value.has_video) {
     try { videoUrl.value = await api.blobUrl(`/content/${props.id}/video`) } catch { videoUrl.value = '' }
   }
@@ -55,7 +68,13 @@ onMounted(async () => {
   dlg.value?.showModal()
   try { await load() } catch (e) { notify(errText(e), true); close() }
 })
-onUnmounted(() => { if (videoUrl.value) URL.revokeObjectURL(videoUrl.value) })
+onUnmounted(() => {
+  if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
+  if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
+})
+// Facebook bisa terbit sebagai foto (gambar harian) atau video.
+const fbAsImage = computed(() => item.value?.channel === 'facebook' && (draft.value?.format ?? 'image') === 'image')
+const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'].includes(item.value.channel) || fbAsImage.value)
 </script>
 
 <template>
@@ -78,6 +97,16 @@ onUnmounted(() => { if (videoUrl.value) URL.revokeObjectURL(videoUrl.value) })
       <p v-if="item.error" class="issues">Error terakhir: {{ item.error }}</p>
       <p v-if="item.external_id" class="muted">ID/URL terbit: {{ item.external_id }}</p>
 
+      <figure v-if="showImage" class="cover">
+        <img v-if="imageUrl" :src="imageUrl" :alt="item.image?.alt_text || ''" />
+        <p v-else class="muted">Gambar dibuat otomatis saat konten dibuat.</p>
+        <figcaption v-if="item.image" class="muted">
+          Gambar dipakai bersama artikel, X, Threads, dan Facebook.
+          <span v-if="item.image.alt_text"> Teks alternatif: {{ item.image.alt_text }}</span>
+          <span v-if="item.image.credit"> · {{ item.image.credit }}</span>
+        </figcaption>
+      </figure>
+
       <!-- Artikel -->
       <template v-if="item.channel === 'article'">
         <div class="field"><label for="a-title">Judul</label>
@@ -90,14 +119,14 @@ onUnmounted(() => { if (videoUrl.value) URL.revokeObjectURL(videoUrl.value) })
           <textarea id="a-body" v-model="draft.markdown" class="input mono" rows="16" :disabled="!editable" /></div>
       </template>
 
-      <!-- Thread X -->
-      <template v-else-if="item.channel === 'x_thread'">
+      <!-- Thread X / Threads -->
+      <template v-else-if="item.channel === 'x_thread' || item.channel === 'threads'">
         <div v-for="(_, i) in draft.posts" :key="i" class="field">
           <label :for="`p-${i}`">Post {{ i + 1 }}
-            <span :class="xLen(draft.posts[i]) > 280 ? 'over' : 'muted'">({{ xLen(draft.posts[i]) }}/280)</span></label>
+            <span :class="postLen(draft.posts[i]) > postLimit ? 'over' : 'muted'">({{ postLen(draft.posts[i]) }}/{{ postLimit }})</span></label>
           <div class="row nowrap">
             <textarea :id="`p-${i}`" v-model="draft.posts[i]" class="input" rows="3" :disabled="!editable" />
-            <button v-if="editable && draft.posts.length > 3" class="btn small danger" :aria-label="`Hapus post ${i + 1}`"
+            <button v-if="editable && draft.posts.length > minPosts" class="btn small danger" :aria-label="`Hapus post ${i + 1}`"
               @click="draft.posts.splice(i, 1)">✕</button>
           </div>
         </div>
@@ -105,7 +134,7 @@ onUnmounted(() => { if (videoUrl.value) URL.revokeObjectURL(videoUrl.value) })
       </template>
 
       <!-- TikTok -->
-      <template v-else>
+      <template v-else-if="item.channel === 'tiktok'">
         <video v-if="videoUrl" :src="videoUrl" controls playsinline class="video" />
         <p v-else class="muted">Video dirender otomatis saat konten dibuat atau sebelum terbit.</p>
         <div class="field"><label for="t-hook">Hook (2 detik pertama)</label>
@@ -121,7 +150,27 @@ onUnmounted(() => { if (videoUrl.value) URL.revokeObjectURL(videoUrl.value) })
           <textarea id="t-cap" v-model="draft.caption" class="input" rows="2" :disabled="!editable" /></div>
         <div class="field"><label for="t-tags">Hashtag (pisahkan dengan spasi)</label>
           <input id="t-tags" class="input" :disabled="!editable" :value="draft.hashtags.join(' ')"
-            @change="draft.hashtags = ($event.target as HTMLInputElement).value.split(/\s+/).map((h: string) => h.replace(/^#/, '')).filter(Boolean)" /></div>
+            @change="setTags" /></div>
+      </template>
+
+      <!-- Instagram Reels / Facebook / YouTube Shorts: video sama dengan TikTok -->
+      <template v-else>
+        <div v-if="item.channel === 'facebook'" class="field"><label for="v-format">Terbit sebagai</label>
+          <select id="v-format" v-model="draft.format" class="input" :disabled="!editable">
+            <option value="image">Foto (gambar harian)</option>
+            <option value="video">Video</option>
+          </select></div>
+        <template v-if="!fbAsImage">
+          <video v-if="videoUrl" :src="videoUrl" controls playsinline class="video" />
+          <p class="muted">Video sama dengan Video TikTok hari ini. Ubah narasi atau teks layar di konten TikTok.</p>
+        </template>
+        <div v-if="item.channel === 'youtube'" class="field"><label for="v-title">Judul
+            <span :class="draft.title.length > 100 ? 'over' : 'muted'">({{ draft.title.length }}/100)</span></label>
+          <input id="v-title" v-model="draft.title" class="input" :disabled="!editable" /></div>
+        <div class="field"><label for="v-cap">{{ item.channel === 'youtube' ? 'Deskripsi' : 'Caption' }}</label>
+          <textarea id="v-cap" v-model="draft.caption" class="input" rows="3" :disabled="!editable" /></div>
+        <div class="field"><label for="v-tags">Hashtag (pisahkan dengan spasi)</label>
+          <input id="v-tags" class="input" :disabled="!editable" :value="draft.hashtags.join(' ')" @change="setTags" /></div>
       </template>
     </div>
 
@@ -144,5 +193,8 @@ onUnmounted(() => { if (videoUrl.value) URL.revokeObjectURL(videoUrl.value) })
 .nowrap { flex-wrap: nowrap; align-items: flex-start; }
 .scene { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 10px; margin: 0; }
 .scene legend { padding: 0 6px; font-weight: 500; }
+.cover { margin: 0; display: grid; gap: 8px; }
+.cover img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); }
+.cover figcaption { font-size: 12px; }
 .video { width: min(260px, 100%); aspect-ratio: 9 / 16; border-radius: 12px; background: #000; justify-self: center; }
 </style>
