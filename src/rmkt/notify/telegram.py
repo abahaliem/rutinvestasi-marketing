@@ -17,9 +17,19 @@ def _api(method: str, **body) -> dict:
     if not s.telegram_bot_token:
         log.info("[telegram nonaktif] %s %s", method, str(body)[:200])
         return {}
-    r = httpx.post(f"https://api.telegram.org/bot{s.telegram_bot_token}/{method}", json=body, timeout=40)
-    r.raise_for_status()
-    return r.json().get("result", {})
+    try:
+        r = httpx.post(f"https://api.telegram.org/bot{s.telegram_bot_token}/{method}", json=body, timeout=40)
+        data = r.json()
+    except Exception as e:
+        # Jangan bawa error httpx apa adanya: pesannya memuat URL berisi token bot.
+        raise TelegramError(f"Telegram {method}: koneksi gagal ({type(e).__name__})") from None
+    if r.status_code >= 400 or not data.get("ok", False):
+        raise TelegramError(f"Telegram {method} ditolak ({r.status_code}): {data.get('description', '')}"[:300])
+    return data.get("result", {})
+
+
+class TelegramError(RuntimeError):
+    """Error Telegram tanpa URL/token."""
 
 
 def send(text: str, buttons: list[tuple[str, str]] | None = None) -> None:
@@ -27,7 +37,10 @@ def send(text: str, buttons: list[tuple[str, str]] | None = None) -> None:
                   "disable_web_page_preview": True}
     if buttons:
         body["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]}
-    _api("sendMessage", **body)
+    try:
+        _api("sendMessage", **body)
+    except TelegramError as e:  # notifikasi gagal tidak boleh menghentikan mesin
+        log.warning("%s", e)
 
 
 Handler = Callable[[str, int], str]

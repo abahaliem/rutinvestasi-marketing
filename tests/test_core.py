@@ -232,3 +232,33 @@ def test_fetch_photo_pixabay(tmp_path, monkeypatch):
     assert params["key"] == "kunci" and len(params["q"]) == 100 and params["orientation"] == "horizontal"
     assert params["safesearch"] == "true"
     assert calls[1][0] == "https://cdn.example/foto_1280.jpg"  # diunduh, bukan di-hotlink
+
+
+def test_telegram_failure_does_not_crash_or_leak_token(monkeypatch, caplog):
+    import httpx
+
+    from rmkt.config import get_settings
+    from rmkt.notify import telegram
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:RAHASIA")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "salah")
+    get_settings.cache_clear()
+    req = httpx.Request("POST", "https://api.telegram.org/bot123:RAHASIA/sendMessage")
+    monkeypatch.setattr(telegram.httpx, "post", lambda *a, **k: httpx.Response(
+        400, json={"ok": False, "description": "Bad Request: chat not found"}, request=req))
+    with caplog.at_level("WARNING"):
+        telegram.send("halo")  # tidak melempar error
+    get_settings.cache_clear()
+    assert "chat not found" in caplog.text and "RAHASIA" not in caplog.text
+
+    def boom(*a, **k):
+        raise httpx.ConnectError("gagal ke https://api.telegram.org/bot123:RAHASIA/x")
+
+    monkeypatch.setattr(telegram.httpx, "post", boom)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:RAHASIA")
+    get_settings.cache_clear()
+    try:
+        telegram._api("getUpdates")
+    except telegram.TelegramError as e:
+        assert "RAHASIA" not in str(e) and e.__cause__ is None
+    get_settings.cache_clear()
