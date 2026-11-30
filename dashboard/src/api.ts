@@ -133,3 +133,16 @@ export function fmtDay(day: string) {
 export function fmtTime(iso: string) {
   return new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
+
+// ---------- dialog konfirmasi (pengganti confirm() bawaan browser) ----------
+export interface AskOptions {
+  title: string
+  body?: string
+  ok: string
+  danger?: boolean
+}
+export const asking = ref<(AskOptions & { resolve: (yes: boolean) => void }) | null>(null)
+export function ask(opts: AskOptions): Promise<boolean> {
+  asking.value?.resolve(false)
+  return new Promise((resolve) => (asking.value = { ...opts, resolve }))
+}

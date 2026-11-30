@@ -12,11 +12,33 @@ EnvironmentFile=/opt/rutinvestasi-marketing/.env
 ExecStart=/opt/rutinvestasi-marketing/.venv/bin/rmkt dashboard --host 127.0.0.1 --port 8081
 Restart=always
 RestartSec=10
+
+# Pengamanan
 NoNewPrivileges=true
 PrivateTmp=true
+PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+CacheDirectory=rmkt
+Environment=XDG_CACHE_HOME=/var/cache/rmkt
 ReadWritePaths=/opt/rutinvestasi-marketing/data /opt/rutinvestasi-marketing/output
+# Batas sumber daya: server ini juga menjalankan web utama
+MemoryMax=400M
 
 [Install]
 WantedBy=multi-user.target

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { api, errText, notify } from '../api'
+import { api, ask, errText, notify } from '../api'
 
 interface Watch { id: number; platform: 'x' | 'threads' | 'youtube' | 'bluesky'; handle: string; label: string; active: number }
 
@@ -37,7 +37,7 @@ async function toggle(w: Watch) {
   try { items.value = await api.patch<Watch[]>(`/watchlist/${w.id}`, { active: !w.active }) } catch (e) { notify(errText(e), true) }
 }
 async function remove(w: Watch) {
-  if (!confirm(`Hapus ${w.label || w.handle} dari pantauan?`)) return
+  if (!(await ask({ title: `Hapus ${w.label || w.handle} dari pantauan?`, ok: 'Hapus', danger: true }))) return
   try { items.value = await api.del<Watch[]>(`/watchlist/${w.id}`) } catch (e) { notify(errText(e), true) }
 }
 onMounted(load)
