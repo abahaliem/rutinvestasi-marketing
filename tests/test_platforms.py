@@ -140,3 +140,54 @@ def test_disconnect_meta_removes_both(tmp_path, monkeypatch):
     c.db.save_token("instagram", {"access_token": "a"})
     assert c.delete("/api/oauth/instagram").json() == {"disconnected": ["facebook", "instagram"]}
     assert c.db.load_token("facebook") is None and c.db.load_token("instagram") is None
+
+
+def _tiktok_settings(monkeypatch, tiktok):
+    monkeypatch.setattr(tiktok, "get_settings",
+                        lambda: type("S", (), {"tiktok_privacy_level": "PUBLIC_TO_EVERYONE"})())
+
+
+def test_tiktok_falls_back_to_private_when_unaudited(tmp_path, monkeypatch):
+    from rmkt.publish import tiktok
+
+    _tiktok_settings(monkeypatch, tiktok)
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x" * 10)
+    sent = []
+
+    def fake_post(self, path, body):
+        if path.endswith("creator_info/query/"):
+            return {"privacy_level_options": ["PUBLIC_TO_EVERYONE", "SELF_ONLY"]}
+        sent.append(body["post_info"]["privacy_level"])
+        if body["post_info"]["privacy_level"] != "SELF_ONLY":
+            raise RuntimeError("TikTok init gagal: " + tiktok.UNAUDITED)
+        return {"publish_id": "p1", "upload_url": "https://up"}
+
+    class Ok:
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(tiktok.TikTokClient, "_post", fake_post)
+    monkeypatch.setattr(tiktok.TikTokClient, "wait", lambda self, pid: "123")
+    monkeypatch.setattr(tiktok.httpx, "put", lambda *a, **k: Ok())
+    assert tiktok.TikTokClient(None).publish_video(video, "judul") == "123"
+    assert sent == ["PUBLIC_TO_EVERYONE", "SELF_ONLY"]
+
+
+def test_tiktok_other_errors_not_hidden(tmp_path, monkeypatch):
+    import pytest
+
+    from rmkt.publish import tiktok
+
+    _tiktok_settings(monkeypatch, tiktok)
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+
+    def fake_post(self, path, body):
+        if path.endswith("creator_info/query/"):
+            return {}
+        raise RuntimeError("TikTok gagal: spam_risk_too_many_posts")
+
+    monkeypatch.setattr(tiktok.TikTokClient, "_post", fake_post)
+    with pytest.raises(RuntimeError, match="spam_risk"):
+        tiktok.TikTokClient(None).publish_video(video, "judul")

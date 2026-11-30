@@ -57,11 +57,9 @@ onMounted(async () => {
           <dt>{{ label }}</dt><dd>{{ show(settings[k]) }}</dd>
         </template>
       </dl>
-      <p v-if="settings.tiktok_privacy_level === 'SELF_ONLY'" class="note">
-        Video TikTok masih terbit privat. Ubah ke PUBLIC_TO_EVERYONE setelah aplikasi lolos audit TikTok.
-      </p>
-      <p v-if="settings.youtube_privacy_status === 'private'" class="note">
-        Video YouTube masih terbit privat. Ubah YOUTUBE_PRIVACY_STATUS ke public setelah project Google lolos audit API YouTube.
+      <p class="note">
+        Video TikTok dan YouTube diatur publik. Selama aplikasi TikTok dan project Google belum lolos audit,
+        platform tetap menerbitkannya privat; setelah lolos, video otomatis publik.
       </p>
     </section>
 
