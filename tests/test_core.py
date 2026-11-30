@@ -170,7 +170,7 @@ def test_image_text_checked_and_attached_to_article():
     assert any(i.startswith("gambar: ") for i in issues["article"])
 
 
-def test_render_image_without_pexels(tmp_path, monkeypatch):
+def test_render_image_without_photo_key(tmp_path, monkeypatch):
     from PIL import Image
 
     from rmkt.config import get_settings
@@ -179,7 +179,7 @@ def test_render_image_without_pexels(tmp_path, monkeypatch):
 
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out"))
-    monkeypatch.setenv("PEXELS_API_KEY", "")
+    monkeypatch.setenv("PIXABAY_API_KEY", "")
     get_settings.cache_clear()
     monkeypatch.setattr(image, "get_brand", lambda: type("B", (), {
         "primary": "#6D3BD6", "accent": "#F4B63F", "primary_deep": "#2A1270", "logo_png": None,
@@ -192,3 +192,43 @@ def test_render_image_without_pexels(tmp_path, monkeypatch):
     assert Image.open(path).size == (1200, 675)
     meta = image.load_brief(db, "2026-11-29")
     assert meta["credit"] == "" and meta["public_name"].startswith("2026-11-29-")
+
+
+def test_fetch_photo_pixabay(tmp_path, monkeypatch):
+    import io
+
+    from PIL import Image
+
+    from rmkt.config import get_settings
+    from rmkt.content import image
+
+    monkeypatch.setenv("PIXABAY_API_KEY", "kunci")
+    get_settings.cache_clear()
+    buf = io.BytesIO()
+    Image.new("RGB", (1280, 720), "white").save(buf, "JPEG")
+    calls = []
+
+    class Resp:
+        def __init__(self, data=None, content=b""):
+            self._data, self.content = data, content
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self._data
+
+    def fake_get(url, params=None, **kw):
+        calls.append((url, params))
+        if url == image.PIXABAY_SEARCH:
+            return Resp({"hits": [{"largeImageURL": "https://cdn.example/foto_1280.jpg", "user": "budi"}]})
+        return Resp(content=buf.getvalue())
+
+    monkeypatch.setattr(image.httpx, "get", fake_get)
+    img, credit = image.fetch_photo("  " + "a" * 150)
+    get_settings.cache_clear()
+    assert img.size == (1280, 720) and credit == "Foto: budi / Pixabay"
+    params = calls[0][1]
+    assert params["key"] == "kunci" and len(params["q"]) == 100 and params["orientation"] == "horizontal"
+    assert params["safesearch"] == "true"
+    assert calls[1][0] == "https://cdn.example/foto_1280.jpg"  # diunduh, bukan di-hotlink

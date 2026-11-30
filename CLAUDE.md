@@ -25,7 +25,7 @@ server; lihat README.md.
 - Link ke situs diberi UTM saat terbit (`src/rmkt/tracking.py`); payload tersimpan tetap tanpa UTM.
   Metrik postingan (`src/rmkt/metrics.py`) hanya lewat API resmi; ringkasannya boleh masuk prompt AI
   sebagai acuan, bukan untuk menyalin kalimat.
-- Satu gambar per hari (`src/rmkt/content/image.py`): foto Pexels + kartu brand 1200x675, dipakai
+- Satu gambar per hari (`src/rmkt/content/image.py`): foto Pixabay + kartu brand 1200x675, dipakai
   artikel, X, Threads, dan Facebook. Teks di gambar ikut diperiksa guardrails.
 
 ## Brand visual

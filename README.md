@@ -9,7 +9,7 @@ Mesin pemasaran otomatis Rutinvestasi. Berjalan terus di server dan setiap hari:
      juga terbit sebagai Instagram Reels, video Facebook Page, dan YouTube Shorts, masing-masing
      dengan caption, hashtag, dan judul yang ditulis khusus untuk platform itu.
 
-   - satu gambar 1200x675 (foto stok Pexels yang relevan + judul dan logo Rutinvestasi) untuk
+   - satu gambar 1200x675 (foto stok Pixabay yang relevan + judul dan logo Rutinvestasi) untuk
      artikel, thread X, Threads, dan Facebook.
 
    Gaya bahasanya natural seperti orang ngobrol dan berangkat dari keresahan pembaca.
@@ -92,7 +92,7 @@ berlaku tanpa restart. Bisa juga diatur di `.env`, tidak harus Claude:
    tipe *Web application* dengan redirect `<DASHBOARD_PUBLIC_URL>/oauth/youtube/callback`. **Sebelum project lolos audit API
    YouTube, video unggahan API dikunci privat**; setelah lolos ubah `YOUTUBE_PRIVACY_STATUS=public`.
 8. **API key AI** sesuai penyedia yang dipilih.
-   **Opsional:** `PEXELS_API_KEY` gratis dari https://www.pexels.com/api/ untuk foto di gambar konten.
+   **Opsional:** `PIXABAY_API_KEY` gratis dari https://pixabay.com/api/docs/ untuk foto di gambar konten.
 9. **Bluesky** (opsional, gratis, tanpa daftar app): di dashboard kartu Akun terhubung klik Login di
    baris Bluesky, isi handle, lalu login di halaman resmi Bluesky (OAuth AT Protocol). Di server,
    `DASHBOARD_PUBLIC_URL` harus https karena Bluesky mengambil `/oauth/bluesky/client-metadata.json`;

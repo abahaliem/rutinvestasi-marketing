@@ -1,7 +1,8 @@
 """Gambar harian untuk artikel, X, Threads, dan Facebook: foto stok relevan + kartu brand.
 
-- Foto diambil dari Pexels (gratis, boleh dipakai komersial) memakai kata kunci dari AI.
-  Tanpa PEXELS_API_KEY, latar memakai gradien ungu resmi.
+- Foto diambil dari Pixabay (gratis, boleh dipakai komersial) memakai kata kunci dari AI, lalu
+  diunduh dan disimpan sendiri (Pixabay melarang hotlink). Tanpa PIXABAY_API_KEY, latar memakai
+  gradien ungu resmi.
 - Di atas foto: judul (keresahan/hook), sorotan opsional (mis. angka), logo, dan alamat situs.
 - Ukuran 1200x675 (16:9): pas untuk X, Threads, Facebook, dan gambar sampul artikel.
 """
@@ -25,7 +26,7 @@ log = logging.getLogger(__name__)
 
 W, H = 1200, 675
 PAD = 72
-PEXELS_SEARCH = "https://api.pexels.com/v1/search"
+PIXABAY_SEARCH = "https://pixabay.com/api/"
 
 
 def image_path(day: str) -> Path:
@@ -60,24 +61,30 @@ def public_url(db: DB, day: str) -> str | None:
 # ------------------------------------------------------------ foto stok
 
 def fetch_photo(query: str) -> tuple[Image.Image, str] | None:
-    """Foto landscape pertama yang cocok dari Pexels -> (gambar, kredit)."""
-    key = get_settings().pexels_api_key
-    if not key or not query.strip():
+    """Foto horizontal pertama yang cocok dari Pixabay -> (gambar, kredit).
+
+    API key Pixabay dikirim lewat query string; log httpx dimatikan di cli.py dan pesan error di sini
+    hanya mencatat jenis error, jadi key tidak masuk log."""
+    key = get_settings().pixabay_api_key
+    query = query.strip()[:100]  # batas Pixabay: 100 karakter
+    if not key or not query:
         return None
     try:
-        r = httpx.get(PEXELS_SEARCH, params={"query": query, "orientation": "landscape", "per_page": 5},
-                      headers={"Authorization": key}, timeout=30)
+        r = httpx.get(PIXABAY_SEARCH, params={
+            "key": key, "q": query, "image_type": "photo", "orientation": "horizontal",
+            "safesearch": "true", "min_width": W, "per_page": 5,
+        }, timeout=30)
         r.raise_for_status()
-        photos = r.json().get("photos", [])
-        if not photos:
-            log.info("Pexels: tidak ada foto untuk '%s'", query)
+        hits = r.json().get("hits", [])
+        if not hits:
+            log.info("Pixabay: tidak ada foto untuk '%s'", query)
             return None
-        p = photos[0]
-        img = httpx.get(p["src"]["large2x"], timeout=60, follow_redirects=True)
+        p = hits[0]
+        img = httpx.get(p["largeImageURL"], timeout=60, follow_redirects=True)
         img.raise_for_status()
-        return Image.open(io.BytesIO(img.content)).convert("RGB"), f"Foto: {p['photographer']} / Pexels"
+        return Image.open(io.BytesIO(img.content)).convert("RGB"), f"Foto: {p.get('user') or 'Pixabay'} / Pixabay"
     except Exception as e:  # gambar tetap dibuat dengan latar brand
-        log.warning("Pexels gagal (%s); pakai latar brand", type(e).__name__)
+        log.warning("Pixabay gagal (%s); pakai latar brand", type(e).__name__)
         return None
 
 
