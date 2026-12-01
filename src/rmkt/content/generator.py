@@ -2,7 +2,8 @@
 
 Semua dibuat dalam SATU panggilan AI. Video dirender sekali dari skrip TikTok lalu dipakai
 bersama Instagram Reels, Facebook Page, dan YouTube Shorts; yang berbeda per platform adalah
-teksnya (caption, hashtag, judul). Kanal tambahan hanya disimpan bila akunnya sudah login."""
+teksnya (caption, hashtag, judul). AI hanya menulis bagian untuk sosmed yang sudah login (lihat
+`active_channels`); artikel website selalu dibuat."""
 from __future__ import annotations
 
 import logging
@@ -146,14 +147,20 @@ def _system() -> str:
     return SYSTEM.replace("{site}", get_settings().site_url)
 
 
-def build_prompt(pillar: str, topic: str, headlines: str, insight: str = "", seo_context: str = "") -> str:
+PART_LABEL = {"image": "gambar", "article": "artikel", "x_thread": "thread X", "threads": "thread Threads",
+              "tiktok": "skrip video", "instagram": "caption Instagram", "facebook": "caption Facebook",
+              "youtube": "judul dan deskripsi YouTube"}
+
+
+def build_prompt(pillar: str, topic: str, headlines: str, insight: str = "", seo_context: str = "",
+                 parts: list[str] | None = None) -> str:
     return (
         f"Pilar konten: {pillar}\nTopik hari ini: {topic}\n\n"
         f"Berita pasar terbaru (opsional, kaitkan hanya bila relevan dengan topik):\n{headlines}\n\n"
         + (f"{insight}\n\n" if insight else "")
         + (f"{seo_context}\n\n" if seo_context else "")
-        + "Buat satu paket konten untuk topik ini: gambar, artikel, thread X, thread Threads, skrip video, "
-        "serta caption/hashtag/judul khusus Instagram, Facebook, dan YouTube."
+        + "Buat satu paket konten untuk topik ini, HANYA berisi: "
+        + ", ".join(PART_LABEL[p] for p in (parts or list(ContentPack.model_fields))) + "."
     )
 
 
@@ -164,6 +171,20 @@ CHANNELS = BASE_CHANNELS + EXTRA_CHANNELS
 # Kanal yang menyertakan gambar harian saat terbit.
 IMAGE_CHANNELS = ("article", "x_thread", "threads", "facebook")
 THREADS_LIMIT = 500
+# Kanal -> akun yang harus login. Artikel ke website tidak butuh login sosmed.
+CHANNEL_PLATFORM = {"x_thread": "x", "tiktok": "tiktok", "threads": "threads",
+                    "instagram": "instagram", "facebook": "facebook", "youtube": "youtube"}
+
+
+def active_channels(db: DB) -> list[str]:
+    """Kanal yang disimpan hari ini: artikel + sosmed yang sudah login.
+
+    Skrip TikTok juga disimpan bila Instagram/Facebook/YouTube login, karena videonya dirender dari skrip itu.
+    """
+    logged = {ch for ch, platform in CHANNEL_PLATFORM.items() if db.load_token(platform)}
+    if logged & set(VIDEO_CHANNELS):
+        logged.add("tiktok")
+    return [ch for ch in CHANNELS if ch == "article" or ch in logged]
 YOUTUBE_TITLE_LIMIT = 100
 INSTAGRAM_CAPTION_LIMIT = 2200
 
@@ -262,21 +283,38 @@ def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] =
     raise ValueError(channel)
 
 
-def pack_payloads(pack: ContentPack) -> dict[str, dict]:
+def pack_payloads(pack: BaseModel) -> dict[str, dict]:
     """Payload per kanal. Kunci YouTube memakai `caption` untuk deskripsi (sama dengan kanal video lain)."""
-    yt = pack.youtube
-    return {
-        "article": pack.article.model_dump(),
-        "x_thread": {"posts": pack.x_thread},
-        "tiktok": pack.tiktok.model_dump(),
-        "threads": {"posts": pack.threads},
-        "instagram": pack.instagram.model_dump(),
-        "facebook": {**pack.facebook.model_dump(), "format": "image"},
-        "youtube": {"title": shorts_title(yt.title), "caption": yt.description, "hashtags": yt.hashtags},
-    }
+    has = type(pack).model_fields
+    out: dict[str, dict] = {}
+    if "article" in has:
+        out["article"] = pack.article.model_dump()
+    if "x_thread" in has:
+        out["x_thread"] = {"posts": pack.x_thread}
+    if "tiktok" in has:
+        out["tiktok"] = pack.tiktok.model_dump()
+    if "threads" in has:
+        out["threads"] = {"posts": pack.threads}
+    if "instagram" in has:
+        out["instagram"] = pack.instagram.model_dump()
+    if "facebook" in has:
+        out["facebook"] = {**pack.facebook.model_dump(), "format": "image"}
+    if "youtube" in has:
+        yt = pack.youtube
+        out["youtube"] = {"title": shorts_title(yt.title), "caption": yt.description, "hashtags": yt.hashtags}
+    return out
 
 
-def check_pack(pack: ContentPack, channels: tuple[str, ...] | list[str] = CHANNELS, *,
+def pack_model(channels: list[str] | tuple[str, ...]) -> type[BaseModel]:
+    """Skema keluaran AI: gambar + artikel + kanal sosmed yang aktif saja (hemat token)."""
+    fields = [f for f in ContentPack.model_fields if f in ("image", "article") or f in channels]
+    if fields == list(ContentPack.model_fields):
+        return ContentPack
+    return create_model("ContentPackPart", **{f: (ContentPack.model_fields[f].annotation,
+                                                  ContentPack.model_fields[f]) for f in fields})
+
+
+def check_pack(pack: BaseModel, channels: tuple[str, ...] | list[str] = CHANNELS, *,
                used_keywords: Iterable[str] = (), blog_slugs: Iterable[str] = ()) -> dict[str, list[str]]:
     """Periksa hanya kanal yang akan disimpan, supaya kanal yang belum login tidak memicu ulang AI."""
     issues = {ch: check_channel(ch, p, used_keywords=used_keywords, blog_slugs=blog_slugs)
@@ -309,7 +347,7 @@ def repair_model(fields: list[str]) -> type[BaseModel]:
                                          for f in fields})
 
 
-def repair_prompt(prompt: str, pack: ContentPack, fields: list[str], issues: dict[str, list[str]]) -> str:
+def repair_prompt(prompt: str, pack: BaseModel, fields: list[str], issues: dict[str, list[str]]) -> str:
     old = json.dumps(pack.model_dump(include=set(fields)), ensure_ascii=False, indent=1)
     reasons = "\n".join(f"- [{k}] {i}" for k, v in issues.items() for i in v)
     return (f"{prompt}\n\nBagian berikut dari versi sebelumnya ditolak pemeriksa otomatis:\n{old}\n\n"
@@ -325,10 +363,11 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
     insight = prompt_insight(db)
     used_keywords, blog_slugs = seo_history(db, day.isoformat())
     seo_context = seo.prompt_context(get_settings().site_url, used_keywords=used_keywords, blog_slugs=blog_slugs)
-    prompt = build_prompt(pillar, topic, headlines, insight, seo_context)
+    channels = active_channels(db)
+    model = pack_model(channels)
+    prompt = build_prompt(pillar, topic, headlines, insight, seo_context, parts=list(model.model_fields))
 
-    channels = [*BASE_CHANNELS, *(ch for ch in EXTRA_CHANNELS if db.load_token(ch))]
-    pack = llm.generate(_system(), prompt, ContentPack, effort="high", max_tokens=32000)
+    pack = llm.generate(_system(), prompt, model, effort="high", max_tokens=32000)
     issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs)
     for attempt in range(2, max_attempts + 1):
         if not any(issues.values()):

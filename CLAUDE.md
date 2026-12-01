@@ -4,7 +4,8 @@ Mesin pemasaran otomatis (Python) untuk Rutinvestasi: konten edukasi harian (art
 video TikTok), publikasi lewat API resmi ke X, TikTok, Threads, Instagram, Facebook Page, YouTube,
 dan website, serta lead hunter di X. Satu panggilan AI menghasilkan semua teks: thread Threads ditulis
 terpisah dari thread X, dan Instagram/Facebook/YouTube memakai video TikTok yang sama dengan caption,
-hashtag, dan judul khusus tiap platform. Kanal tambahan hanya disimpan bila akunnya sudah login. Berjalan sebagai service systemd di
+hashtag, dan judul khusus tiap platform. Login sosmed adalah pemicunya: AI hanya menulis, dan job hanya
+menerbitkan atau memantau, sosmed yang sudah login; artikel website tetap dibuat setiap hari. Berjalan sebagai service systemd di
 server; lihat README.md.
 
 ## Batas repo

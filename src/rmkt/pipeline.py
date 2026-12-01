@@ -7,13 +7,14 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .config import get_settings
-from .content.generator import VIDEO_CHANNELS, generate_daily, video_caption
+from .content.generator import CHANNEL_PLATFORM, VIDEO_CHANNELS, generate_daily, video_caption
 from .content.image import ensure_image, image_path, load_brief, public_url, render_image, save_brief
 from .db import DB
 from .notify import telegram
 from .publish import website
 from .tracking import tag_caption, tag_posts
 from .publish.meta import FacebookClient, InstagramClient, ThreadsClient
+from .publish.oauth import NotLoggedIn
 from .publish.tiktok import TikTokClient
 from .publish.x import XClient
 from .publish.youtube import YouTubeClient
@@ -154,7 +155,8 @@ def publish_row(db: DB, row) -> str:
     except Exception as e:
         log.exception("publish %s gagal", row["channel"])
         db.update_content(row["id"], status="failed", error=str(e)[:500])
-        telegram.send(f"❌ Gagal terbit {row['channel']} {row['day']}: {str(e)[:300]}")
+        if not isinstance(e, NotLoggedIn):  # belum login: cukup terlihat di dashboard, jangan spam Telegram
+            telegram.send(f"❌ Gagal terbit {row['channel']} {row['day']}: {str(e)[:300]}")
         raise
     db.update_content(row["id"], status="published", external_id=ext, error=None)
     return ext
@@ -164,6 +166,10 @@ def run_publish(db: DB, day: date | None = None) -> None:
     day = day or today()
     done = []
     for row in db.content_for_day(day.isoformat(), status="approved"):
+        platform = CHANNEL_PLATFORM.get(row["channel"])
+        if platform and not db.load_token(platform):
+            log.info("lewati terbit %s: %s belum login", row["channel"], platform)
+            continue
         try:
             done.append(f"{row['channel']}: {publish_row(db, row)}")
         except Exception:

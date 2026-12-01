@@ -1,7 +1,9 @@
 """Proses yang berjalan terus di server (systemd) dan menjalankan semua jadwal."""
 from __future__ import annotations
 
+import json
 import logging
+import time
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -11,20 +13,50 @@ from .config import get_settings
 from .db import DB
 from .leads import comments, hunter, search
 from .notify import telegram
+from .publish.oauth import NotLoggedIn
 
 log = logging.getLogger(__name__)
 
 
-def _safe(name: str, fn, *args):
+# Error yang sama dari job yang sama hanya dikirim ulang ke Telegram setelah selang ini.
+ALERT_REPEAT_SECONDS = 24 * 3600
+# Job yang gagalnya tidak dikirim ke Telegram (job telegram sendiri: koneksinya yang bermasalah).
+NO_ALERT_JOBS = {"telegram"}
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _safe(db: DB, name: str, fn, *args):
+    """Jalankan job; peringatan Telegram tanpa spam.
+
+    - Platform yang belum login (NotLoggedIn) tidak pernah dilaporkan: statusnya sudah ada di dashboard.
+    - Error yang sama hanya dilaporkan sekali per ALERT_REPEAT_SECONDS; error lain langsung dilaporkan.
+    - Setelah job berhasil lagi, catatannya dihapus sehingga kegagalan berikutnya dilaporkan.
+    """
+    key = f"alert:{name}"
+
     def run():
         try:
             fn(*args)
+        except NotLoggedIn as e:
+            log.info("job %s dilewati: %s", name, e)
+            return
         except Exception as e:
             log.exception("job %s gagal", name)
-            try:
-                telegram.send(f"⚠️ Job {name} gagal: {str(e)[:300]}")
-            except Exception:
-                log.exception("telegram juga gagal")
+            if name in NO_ALERT_JOBS:
+                return
+            msg = str(e)[:300]
+            now = _now()
+            last = json.loads(db.get(key) or "{}")
+            if last.get("msg") == msg and now - last.get("at", 0) < ALERT_REPEAT_SECONDS:
+                return
+            db.set(key, json.dumps({"msg": msg, "at": now}))
+            telegram.send(f"⚠️ Job {name} gagal: {msg}")
+            return
+        if db.get(key):
+            db.pop(key)
     return run
 
 
@@ -35,22 +67,22 @@ def main() -> None:
 
     gh, gm = map(int, s.content_generate_at.split(":"))
     ph, pm = map(int, s.content_publish_at.split(":"))
-    sched.add_job(_safe("generate", pipeline.run_generate, db), CronTrigger(hour=gh, minute=gm), id="generate",
+    sched.add_job(_safe(db, "generate", pipeline.run_generate, db), CronTrigger(hour=gh, minute=gm), id="generate",
                   misfire_grace_time=3600, coalesce=True)
-    sched.add_job(_safe("publish", pipeline.run_publish, db), CronTrigger(hour=ph, minute=pm), id="publish",
+    sched.add_job(_safe(db, "publish", pipeline.run_publish, db), CronTrigger(hour=ph, minute=pm), id="publish",
                   misfire_grace_time=3600, coalesce=True)
-    sched.add_job(_safe("mentions", hunter.scan_mentions, db), "interval", minutes=15, id="mentions",
+    sched.add_job(_safe(db, "mentions", hunter.scan_mentions, db), "interval", minutes=15, id="mentions",
                   coalesce=True, max_instances=1)
-    sched.add_job(_safe("comments", comments.scan_comments, db), "interval", minutes=15, id="comments",
+    sched.add_job(_safe(db, "comments", comments.scan_comments, db), "interval", minutes=15, id="comments",
                   coalesce=True, max_instances=1)
-    sched.add_job(_safe("lead_search", search.scan_all, db), "interval", hours=2, id="lead_search",
+    sched.add_job(_safe(db, "lead_search", search.scan_all, db), "interval", hours=2, id="lead_search",
                   coalesce=True, max_instances=1)
 
-    sched.add_job(_safe("metrics", metrics.refresh, db), "interval", hours=6, id="metrics",
+    sched.add_job(_safe(db, "metrics", metrics.refresh, db), "interval", hours=6, id="metrics",
                   coalesce=True, max_instances=1)
 
     handlers = {"lead": hunter.handle_callback(db), "content": pipeline.content_callback(db)}
-    sched.add_job(_safe("telegram", telegram.poll, db, handlers), "interval", seconds=10, id="telegram",
+    sched.add_job(_safe(db, "telegram", telegram.poll, db, handlers), "interval", seconds=10, id="telegram",
                   coalesce=True, max_instances=1)
 
     log.info("scheduler mulai: generate %s, publish %s WIB", s.content_generate_at, s.content_publish_at)

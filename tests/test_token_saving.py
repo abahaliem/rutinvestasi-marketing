@@ -40,6 +40,11 @@ def _pack(thread=None, headline="Pernah bingung total nilai aset kamu berapa?"):
     )
 
 
+def _as(model, pack):
+    """Paket lengkap -> skema kanal aktif (seperti keluaran AI)."""
+    return model(**{f: getattr(pack, f) for f in model.model_fields})
+
+
 # ---------------- bagian mana yang perlu diulang ----------------
 
 def test_failing_fields_only_channels_with_issues():
@@ -66,19 +71,20 @@ def test_repair_model_contains_only_requested_fields():
 
 def test_retry_regenerates_only_failing_part(tmp_path, monkeypatch):
     db = DB(tmp_path / "t.db")
+    db.save_token("x", {"access_token": "a"})  # thread X hanya dibuat bila X login
     monkeypatch.setattr(generator.news, "fetch_news", lambda: [])
     calls = []
 
     def fake_generate(system, prompt, output, **kw):
         calls.append((output, prompt))
-        if output is generator.ContentPack:
-            return _pack(thread=["a", "b", "x" * 300])   # post ketiga terlalu panjang untuk X
+        if "article" in output.model_fields:              # panggilan pertama: paket lengkap kanal aktif
+            return _as(output, _pack(thread=["a", "b", "x" * 300]))   # post ketiga terlalu panjang untuk X
         return output(x_thread=["Hook", "Isi 1", "Isi 2", "Follow untuk edukasi harian"])
 
     monkeypatch.setattr(generator.llm, "generate", fake_generate)
     ids = generator.generate_daily(db, date(2026, 12, 1))
 
-    assert [c[0] is generator.ContentPack for c in calls] == [True, False]
+    assert ["article" in c[0].model_fields for c in calls] == [True, False]
     assert set(calls[1][0].model_fields) == {"x_thread"}
     assert "post #3 terlalu panjang" in calls[1][1]           # alasan penolakan ikut dikirim
     assert '"x" * 300' not in calls[1][1] and "xxxxxxxxxx" in calls[1][1]  # versi lama bagian itu ikut
@@ -98,11 +104,12 @@ def test_no_retry_when_pack_clean(tmp_path, monkeypatch):
 
 def test_still_blocked_after_last_repair(tmp_path, monkeypatch):
     db = DB(tmp_path / "t.db")
+    db.save_token("x", {"access_token": "a"})  # thread X hanya dibuat bila X login
     monkeypatch.setattr(generator.news, "fetch_news", lambda: [])
     bad = ["a", "b", "x" * 300]
 
     def fake_generate(system, prompt, output, **kw):
-        return _pack(thread=bad) if output is generator.ContentPack else output(x_thread=bad)
+        return _as(output, _pack(thread=bad)) if "article" in output.model_fields else output(x_thread=bad)
 
     monkeypatch.setattr(generator.llm, "generate", fake_generate)
     ids = generator.generate_daily(db, date(2026, 12, 1))
