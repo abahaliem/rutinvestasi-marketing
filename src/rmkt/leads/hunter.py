@@ -174,6 +174,8 @@ def _process(db: DB, x: XClient, tweet: dict, kind: str, *, min_score: int) -> N
 
 
 def scan_mentions(db: DB) -> None:
+    if not db.load_token("x"):
+        return  # X belum login: job tidak dijalankan
     x = XClient(db)
     since = db.get("x_mentions_since")
     tweets = x.mentions(since)
@@ -183,7 +185,7 @@ def scan_mentions(db: DB) -> None:
 
 
 def scan_search(db: DB, min_score: int = 7) -> None:
-    if not get_settings().x_lead_search_enabled:
+    if not get_settings().x_lead_search_enabled or not db.load_token("x"):
         return
     x = XClient(db)
     for i, q in enumerate(SEARCH_QUERIES):

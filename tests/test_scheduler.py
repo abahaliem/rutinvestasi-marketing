@@ -1,0 +1,220 @@
+"""Peringatan job ke Telegram tidak boleh spam."""
+import pytest
+
+from rmkt import scheduler
+from rmkt.db import DB
+from rmkt.publish.oauth import NotLoggedIn
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    out = []
+    monkeypatch.setattr(scheduler.telegram, "send", lambda text, *a, **k: out.append(text))
+    return out
+
+
+@pytest.fixture
+def db(tmp_path):
+    return DB(tmp_path / "t.db")
+
+
+def _boom(exc):
+    def fn(db):
+        raise exc
+    return fn
+
+
+def test_not_logged_in_never_notifies(db, sent):
+    job = scheduler._safe(db, "mentions", _boom(NotLoggedIn("X belum login. Klik Login di dashboard")), db)
+    for _ in range(5):
+        job()
+    assert sent == []
+
+
+def test_same_error_notified_once(db, sent):
+    job = scheduler._safe(db, "metrics", _boom(RuntimeError("API 500")), db)
+    for _ in range(5):
+        job()
+    assert len(sent) == 1 and "API 500" in sent[0]
+
+
+def test_same_error_notified_again_after_a_day(db, sent, monkeypatch):
+    job = scheduler._safe(db, "metrics", _boom(RuntimeError("API 500")), db)
+    clock = iter([1000.0, 1000.0 + 3600, 1000.0 + scheduler.ALERT_REPEAT_SECONDS + 1])
+    monkeypatch.setattr(scheduler, "_now", lambda: next(clock))
+    job(); job(); job()
+    assert len(sent) == 2
+
+
+def test_different_error_notified(db, sent):
+    errors = iter([RuntimeError("API 500"), RuntimeError("kuota habis")])
+
+    def fn(db):
+        raise next(errors)
+
+    job = scheduler._safe(db, "metrics", fn, db)
+    job(); job()
+    assert len(sent) == 2
+
+
+def test_recovery_resets_so_next_failure_notifies(db, sent):
+    state = {"fail": True}
+
+    def fn(db):
+        if state["fail"]:
+            raise RuntimeError("API 500")
+
+    job = scheduler._safe(db, "metrics", fn, db)
+    job()
+    state["fail"] = False
+    job()
+    state["fail"] = True
+    job()
+    assert len(sent) == 2
+
+
+def test_telegram_job_failure_not_sent_to_telegram(db, sent):
+    job = scheduler._safe(db, "telegram", _boom(RuntimeError("Telegram getUpdates: koneksi gagal")), db)
+    job()
+    assert sent == []
+
+
+def test_publish_not_logged_in_marks_failed_without_telegram(db, sent, monkeypatch):
+    from rmkt import pipeline
+
+    cid = db.upsert_content("2026-12-01", "x_thread", "t", {"posts": ["a", "b", "c"]}, "approved", [])
+
+    def no_login(db, row):
+        raise NotLoggedIn("X belum login. Klik Login di dashboard")
+
+    monkeypatch.setattr(pipeline, "publish_one", no_login)
+    monkeypatch.setattr(pipeline.telegram, "send", lambda text, *a, **k: sent.append(text))
+    with pytest.raises(NotLoggedIn):
+        pipeline.publish_row(db, db.content(cid))
+    row = db.content(cid)
+    assert row["status"] == "failed" and "belum login" in row["error"]
+    assert sent == []
+
+
+def test_publish_other_error_still_notified(db, sent, monkeypatch):
+    from rmkt import pipeline
+
+    cid = db.upsert_content("2026-12-01", "x_thread", "t", {"posts": ["a", "b", "c"]}, "approved", [])
+    monkeypatch.setattr(pipeline, "publish_one", lambda db, row: (_ for _ in ()).throw(RuntimeError("API 503")))
+    monkeypatch.setattr(pipeline.telegram, "send", lambda text, *a, **k: sent.append(text))
+    with pytest.raises(RuntimeError):
+        pipeline.publish_row(db, db.content(cid))
+    assert len(sent) == 1 and "API 503" in sent[0]
+
+
+# ---------------- job sosmed yang belum login tidak dijalankan ----------------
+
+def _no_x_client(*a, **k):
+    raise AssertionError("XClient tidak boleh dibuat bila X belum login")
+
+
+def test_mentions_skipped_without_x_login(db, monkeypatch):
+    from rmkt.leads import hunter
+
+    monkeypatch.setattr(hunter, "XClient", _no_x_client)
+    hunter.scan_mentions(db)
+
+
+def test_x_lead_search_skipped_without_x_login(db, monkeypatch):
+    from rmkt.leads import hunter
+
+    monkeypatch.setenv("X_LEAD_SEARCH_ENABLED", "true")
+    monkeypatch.setattr(hunter, "XClient", _no_x_client)
+    hunter.scan_search(db)
+
+
+@pytest.mark.parametrize("tokens, expected", [
+    ([], {"article"}),
+    (["x"], {"article", "x_thread"}),
+    (["tiktok"], {"article", "tiktok"}),
+    (["youtube"], {"article", "tiktok", "youtube"}),     # skrip video tetap dibuat untuk YouTube
+    (["threads", "facebook"], {"article", "threads", "facebook", "tiktok"}),
+])
+def test_content_channels_follow_logins(db, tokens, expected):
+    from rmkt.content import generator
+
+    for t in tokens:
+        db.save_token(t, {"access_token": "a"})
+    assert set(generator.active_channels(db)) == expected
+
+
+def test_publish_skips_channels_without_login(db, monkeypatch):
+    from rmkt import pipeline
+
+    day = "2026-12-01"
+    a = db.upsert_content(day, "article", "t", {"title": "x"}, "approved", [])
+    x = db.upsert_content(day, "x_thread", "t", {"posts": ["a"]}, "approved", [])
+    tk = db.upsert_content(day, "tiktok", "t", {"hook": "h"}, "approved", [])
+    called = []
+    monkeypatch.setattr(pipeline, "publish_one", lambda db, row: called.append(row["channel"]) or "id1")
+    monkeypatch.setattr(pipeline.telegram, "send", lambda *a, **k: None)
+    pipeline.run_publish(db, pipeline.date.fromisoformat(day))
+    assert called == ["article"]
+    assert db.content(a)["status"] == "published"
+    assert db.content(x)["status"] == "approved" and db.content(tk)["status"] == "approved"
+
+
+# ---------------- AI hanya menulis untuk sosmed yang sudah login ----------------
+
+def test_pack_model_without_social_login_is_article_only():
+    from rmkt.content import generator
+
+    assert set(generator.pack_model(["article"]).model_fields) == {"image", "article"}
+
+
+def test_pack_model_follows_active_channels(db):
+    from rmkt.content import generator
+
+    db.save_token("youtube", {"access_token": "a"})
+    model = generator.pack_model(generator.active_channels(db))
+    assert set(model.model_fields) == {"image", "article", "tiktok", "youtube"}
+
+
+def _fake_article_pack(model):
+    import seo_sample
+    from rmkt.content import generator
+
+    data = {"image": generator.ImageBrief(photo_query="money", headline="Bingung total aset?",
+                                          highlight="", alt_text="Uang di meja"),
+            "article": generator.Article(**seo_sample.article()),
+            "x_thread": ["Hook", "Isi 1", "Isi 2", "Follow untuk edukasi harian"]}
+    return model(**{k: v for k, v in data.items() if k in model.model_fields})
+
+
+def test_generate_without_social_login_asks_ai_for_article_only(db, monkeypatch):
+    from datetime import date
+
+    from rmkt.content import generator
+
+    monkeypatch.setattr(generator.news, "fetch_news", lambda: [])
+    calls = []
+
+    def fake(system, prompt, output, **kw):
+        calls.append((output, prompt))
+        return _fake_article_pack(output)
+
+    monkeypatch.setattr(generator.llm, "generate", fake)
+    ids = generator.generate_daily(db, date(2026, 12, 1))
+    assert set(calls[0][0].model_fields) == {"image", "article"}
+    assert "thread" not in calls[0][1].lower() and "tiktok" not in calls[0][1].lower()
+    assert [db.content(i)["channel"] for i in ids] == ["article"]
+
+
+def test_generate_with_x_login_includes_x_thread(db, monkeypatch):
+    from datetime import date
+
+    from rmkt.content import generator
+
+    db.save_token("x", {"access_token": "a"})
+    monkeypatch.setattr(generator.news, "fetch_news", lambda: [])
+    seen = []
+    monkeypatch.setattr(generator.llm, "generate",
+                        lambda s, p, output, **k: seen.append(output) or _fake_article_pack(output))
+    ids = generator.generate_daily(db, date(2026, 12, 1))
+    assert set(seen[0].model_fields) == {"image", "article", "x_thread"}
+    assert sorted(db.content(i)["channel"] for i in ids) == ["article", "x_thread"]
