@@ -19,6 +19,9 @@ server; lihat README.md.
 - Pakai "nilai aset", bukan "net worth". Bahasa Indonesia santai, menyapa "kamu".
 - Edukasi, bukan nasihat investasi: tanpa ajakan beli/jual efek tertentu, tanpa janji untung.
 - Artikel wajib memuat disclaimer `guardrails.DISCLAIMER`.
+- SEO artikel dicek di `src/rmkt/content/seo.py`: satu `focus_keyword` unik (ada di judul, paragraf
+  pertama, dan satu H2), 900-1300 kata, FAQ, dan link internal hanya ke halaman yang ada di
+  `seo.INTERNAL_PAGES` atau artikel yang sudah terbit. Slug mengikuti validasi endpoint web.
 - Gaya natural seperti orang ngobrol, berangkat dari keresahan pembaca (curhat), tanpa klise AI.
   Curhat ditulis sebagai keresahan umum; akun resmi tidak boleh mengarang testimoni atau kisah
   pribadi "aku pakai Rutinvestasi".

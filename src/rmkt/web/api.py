@@ -227,7 +227,8 @@ def create_app(db: DB | None = None) -> FastAPI:
         if r["status"] == "published":
             raise HTTPException(409, "konten yang sudah terbit tidak bisa diedit")
         try:
-            issues = generator.check_channel(r["channel"], body.payload)
+            used, slugs = generator.seo_history(db, r["day"]) if r["channel"] == "article" else ((), ())
+            issues = generator.check_channel(r["channel"], body.payload, used_keywords=used, blog_slugs=slugs)
         except (KeyError, TypeError) as e:
             raise HTTPException(422, f"format konten tidak lengkap: {e}")
         status = "blocked" if issues else ("approved" if r["status"] == "approved" else "draft")
