@@ -112,6 +112,15 @@ def _extract_json(text: str) -> dict:
         return json.loads(m.group(0))
 
 
+def _response_json(text: str) -> dict:
+    """Objek JSON pertama dari body. Sebagian proxy menambahkan 'data: [DONE]' setelah JSON utuh."""
+    text = text.strip()
+    if text.startswith("data:"):
+        text = text[len("data:"):].lstrip()
+    data, _ = json.JSONDecoder().raw_decode(text)
+    return data
+
+
 def _openai_usage(usage: dict | None) -> tuple:
     """(input tanpa cache, input dari cache, output). Format DeepSeek dan OpenAI; '?' bila server tidak kirim."""
     if not usage:
@@ -152,7 +161,7 @@ def _openai_compatible(system: str, prompt: str, output: type[T], model: str, ma
             last_err = RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
             continue
         r.raise_for_status()
-        data = r.json()
+        data = _response_json(r.text)
         inp, cached, out = _openai_usage(data.get("usage"))
         log.info("llm openai_compatible model=%s in=%s cache_read=%s out=%s", model, inp, cached, out)
         choice = data["choices"][0]
