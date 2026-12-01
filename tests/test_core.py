@@ -146,6 +146,18 @@ def test_openai_compatible_retries_until_valid(monkeypatch):
     assert len(calls) == 2 and calls[1]["messages"][-1]["role"] == "user"
 
 
+def test_openai_compatible_accepts_trailing_sse_done(monkeypatch):
+    """Proxy LLM produksi mengirim JSON utuh lalu 'data: [DONE]' (text/event-stream)."""
+    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("LLM_BASE_URL", "http://llm.local/v1")
+    get_settings.cache_clear()
+    body = '{"choices":[{"message":{"content":"{\\"answer\\": \\"ok\\"}"},"finish_reason":"stop"}]}data: [DONE]\n\n'
+
+    monkeypatch.setattr(llm.httpx, "post", lambda url, **kw: httpx.Response(
+        200, text=body, headers={"content-type": "text/event-stream"}, request=httpx.Request("POST", url)))
+    assert llm.generate("sys", "prompt", Out, model="any-model").answer == "ok"
+
+
 # ---------------- brand ----------------
 
 def test_brand_falls_back_to_official_defaults_offline(monkeypatch):
