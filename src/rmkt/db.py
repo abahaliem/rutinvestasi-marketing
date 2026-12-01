@@ -177,6 +177,13 @@ class DB:
         with self.conn() as c:
             return list(c.execute(q + " ORDER BY id", args))
 
+    def article_payloads(self, exclude_day: str) -> list[tuple[str, dict]]:
+        """(status, payload) semua artikel kecuali hari `exclude_day`."""
+        with self.conn() as c:
+            rows = c.execute("SELECT status, payload FROM content WHERE channel='article' AND day<>?",
+                             (exclude_day,))
+            return [(r["status"], json.loads(r["payload"])) for r in rows]
+
     def update_content(self, content_id: int, **fields: Any) -> None:
         self._update("content", content_id, fields)
 

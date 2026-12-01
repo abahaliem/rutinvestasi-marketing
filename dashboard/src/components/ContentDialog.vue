@@ -115,6 +115,8 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
           <textarea id="a-meta" v-model="draft.meta_description" class="input" rows="2" :disabled="!editable" /></div>
         <div class="field"><label for="a-slug">Slug</label>
           <input id="a-slug" v-model="draft.slug" class="input" :disabled="!editable" /></div>
+        <div v-if="'focus_keyword' in draft" class="field"><label for="a-kw">Kata kunci utama (SEO)</label>
+          <input id="a-kw" v-model="draft.focus_keyword" class="input" :disabled="!editable" /></div>
         <div class="field"><label for="a-body">Isi (Markdown)</label>
           <textarea id="a-body" v-model="draft.markdown" class="input mono" rows="16" :disabled="!editable" /></div>
       </template>

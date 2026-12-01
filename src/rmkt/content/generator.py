@@ -6,24 +6,30 @@ teksnya (caption, hashtag, judul). Kanal tambahan hanya disimpan bila akunnya su
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from datetime import date
 
-from pydantic import BaseModel, Field
+import json
+
+from pydantic import BaseModel, Field, create_model
 
 from .. import guardrails, llm
 from ..config import get_settings
 from ..db import DB
-from . import news, topics
+from . import news, seo, topics
 
 log = logging.getLogger(__name__)
 
 
 class Article(BaseModel):
-    title: str = Field(description="Judul artikel, maks 65 karakter, memuat kata kunci utama")
-    slug: str = Field(description="slug-huruf-kecil-pakai-strip")
-    meta_description: str = Field(description="Meta description 140-160 karakter")
-    keywords: list[str] = Field(description="3-6 kata kunci SEO bahasa Indonesia")
-    markdown: str = Field(description="Isi artikel Markdown 900-1300 kata, pakai H2/H3, tanpa H1")
+    focus_keyword: str = Field(description="Satu kata kunci utama 2-4 kata yang dicari orang di Google, "
+                                           "huruf kecil, belum pernah dipakai artikel lain")
+    title: str = Field(description="Judul artikel, maks 65 karakter, memuat kata kunci utama persis")
+    slug: str = Field(description="slug-huruf-kecil-pakai-strip, maks 120 karakter, memuat kata kunci utama")
+    meta_description: str = Field(description="Meta description 140-160 karakter, memuat kata kunci utama")
+    keywords: list[str] = Field(description="3-6 kata kunci SEO bahasa Indonesia, yang pertama kata kunci utama")
+    markdown: str = Field(description="Isi artikel Markdown 900-1300 kata, pakai H2/H3, tanpa H1, "
+                                      "dengan bagian FAQ dan 1-3 link internal")
 
 
 class Scene(BaseModel):
@@ -112,6 +118,15 @@ Aturan wajib (konten yang melanggar akan ditolak sistem):
 Format:
 - Artikel: paragraf pembuka berangkat dari keresahan pembaca (tanpa subjudul di atasnya).
   Diakhiri paragraf disclaimer persis seperti ini: "{guardrails.DISCLAIMER}"
+- SEO artikel (dicek otomatis):
+  - Pilih satu kata kunci utama (focus_keyword) yang benar-benar diketik orang di Google.
+    Tulis persis (huruf besar/kecil bebas) di judul, paragraf pertama, dan minimal satu subjudul H2.
+    Jangan diulang-ulang berlebihan; sisanya pakai variasi kata yang wajar.
+  - Panjang 900-1300 kata. Subjudul H2/H3 yang menjawab pertanyaan pembaca.
+  - Sebelum disclaimer, tambahkan H2 "Pertanyaan yang sering muncul" berisi 3-4 pertanyaan
+    sebagai H3 (diakhiri tanda tanya), masing-masing dijawab 1-3 kalimat.
+  - Sisipkan 1-3 link internal Markdown ke halaman rutinvestasi.com dari daftar yang diberikan,
+    di kalimat yang relevan. Jangan membuat URL lain di rutinvestasi.com.
 - Thread X: post pertama adalah keresahan yang bikin orang berhenti scroll. Post terakhir mengajak follow untuk edukasi harian
   dan boleh menyertakan {{site}}. Tanpa hashtag berlebihan (maks 1 per post).
 - Threads: bukan salinan thread X. Lebih santai dan personal, boleh lebih panjang per post,
@@ -131,11 +146,12 @@ def _system() -> str:
     return SYSTEM.replace("{site}", get_settings().site_url)
 
 
-def build_prompt(pillar: str, topic: str, headlines: str, insight: str = "") -> str:
+def build_prompt(pillar: str, topic: str, headlines: str, insight: str = "", seo_context: str = "") -> str:
     return (
         f"Pilar konten: {pillar}\nTopik hari ini: {topic}\n\n"
         f"Berita pasar terbaru (opsional, kaitkan hanya bila relevan dengan topik):\n{headlines}\n\n"
         + (f"{insight}\n\n" if insight else "")
+        + (f"{seo_context}\n\n" if seo_context else "")
         + "Buat satu paket konten untuk topik ini: gambar, artikel, thread X, thread Threads, skrip video, "
         "serta caption/hashtag/judul khusus Instagram, Facebook, dan YouTube."
     )
@@ -181,14 +197,29 @@ def derive_payloads(base: dict[str, dict], channels: tuple[str, ...] | list[str]
     return out
 
 
-def check_channel(channel: str, payload: dict) -> list[str]:
+def seo_history(db: DB, day: str) -> tuple[set[str], set[str]]:
+    """(kata kunci utama artikel hari lain, slug artikel yang sudah terbit) untuk cek SEO."""
+    used, slugs = set(), set()
+    for status, payload in db.article_payloads(exclude_day=day):
+        if status == "rejected":
+            continue
+        if payload.get("focus_keyword", "").strip():
+            used.add(payload["focus_keyword"].strip().lower())
+        if status == "published" and payload.get("slug"):
+            slugs.add(payload["slug"])
+    return used, slugs
+
+
+def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] = (),
+                  blog_slugs: Iterable[str] = ()) -> list[str]:
     """Periksa satu kanal (dipakai juga saat konten diedit dari dashboard)."""
     if channel == "article":
         issues = guardrails.check_text(
             f"{payload['title']}\n{payload['meta_description']}\n{payload['markdown']}")
         if guardrails.DISCLAIMER not in payload["markdown"]:
             issues.append("disclaimer tidak ada di artikel")
-        return issues
+        return issues + seo.check_article(payload, get_settings().site_url,
+                                          used_keywords=used_keywords, blog_slugs=blog_slugs)
     if channel == "x_thread":
         posts = payload["posts"]
         issues = guardrails.check_text("\n".join(posts)) + guardrails.check_x_posts(posts)
@@ -245,16 +276,45 @@ def pack_payloads(pack: ContentPack) -> dict[str, dict]:
     }
 
 
-def check_pack(pack: ContentPack, channels: tuple[str, ...] | list[str] = CHANNELS) -> dict[str, list[str]]:
+def check_pack(pack: ContentPack, channels: tuple[str, ...] | list[str] = CHANNELS, *,
+               used_keywords: Iterable[str] = (), blog_slugs: Iterable[str] = ()) -> dict[str, list[str]]:
     """Periksa hanya kanal yang akan disimpan, supaya kanal yang belum login tidak memicu ulang AI."""
-    issues = {ch: check_channel(ch, p) for ch, p in pack_payloads(pack).items() if ch in channels}
+    issues = {ch: check_channel(ch, p, used_keywords=used_keywords, blog_slugs=blog_slugs)
+              for ch, p in pack_payloads(pack).items() if ch in channels}
     # Teks di gambar ikut diperiksa; masalahnya ditempel ke artikel (gambar dipakai bersama).
     img = pack.image
     img_issues = guardrails.check_text(f"{img.headline}\n{img.highlight}\n{img.alt_text}")
     if not img.headline.strip():
         img_issues.append("judul gambar kosong")
-    issues["article"] = issues.get("article", []) + [f"gambar: {i}" for i in img_issues]
+    issues["article"] = issues.get("article", []) + [IMAGE_ISSUE + i for i in img_issues]
     return issues
+
+
+# Kanal -> field ContentPack. Masalah teks gambar ditempel ke kanal artikel dengan awalan "gambar: ".
+IMAGE_ISSUE = "gambar: "
+
+
+def failing_fields(issues: dict[str, list[str]]) -> list[str]:
+    """Field ContentPack yang perlu dibuat ulang, urut sesuai paket."""
+    need = set()
+    for ch, items in issues.items():
+        for i in items:
+            need.add("image" if ch == "article" and i.startswith(IMAGE_ISSUE) else ch)
+    return [f for f in ContentPack.model_fields if f in need]
+
+
+def repair_model(fields: list[str]) -> type[BaseModel]:
+    """Skema keluaran yang hanya berisi `fields` (deskripsi field tetap sama dengan ContentPack)."""
+    return create_model("PackRepair", **{f: (ContentPack.model_fields[f].annotation, ContentPack.model_fields[f])
+                                         for f in fields})
+
+
+def repair_prompt(prompt: str, pack: ContentPack, fields: list[str], issues: dict[str, list[str]]) -> str:
+    old = json.dumps(pack.model_dump(include=set(fields)), ensure_ascii=False, indent=1)
+    reasons = "\n".join(f"- [{k}] {i}" for k, v in issues.items() for i in v)
+    return (f"{prompt}\n\nBagian berikut dari versi sebelumnya ditolak pemeriksa otomatis:\n{old}\n\n"
+            f"Alasan:\n{reasons}\n\nTulis ulang HANYA bagian {', '.join(fields)} dengan topik dan gaya yang sama, "
+            "dan perbaiki semua poin itu.")
 
 
 def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
@@ -263,23 +323,23 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
     headlines = news.as_prompt(news.fetch_news())
     from ..metrics import prompt_insight  # impor di sini: metrics mengimpor klien semua platform
     insight = prompt_insight(db)
-    prompt = build_prompt(pillar, topic, headlines, insight)
+    used_keywords, blog_slugs = seo_history(db, day.isoformat())
+    seo_context = seo.prompt_context(get_settings().site_url, used_keywords=used_keywords, blog_slugs=blog_slugs)
+    prompt = build_prompt(pillar, topic, headlines, insight, seo_context)
 
     channels = [*BASE_CHANNELS, *(ch for ch in EXTRA_CHANNELS if db.load_token(ch))]
-    pack: ContentPack | None = None
-    issues: dict[str, list[str]] = {}
-    for attempt in range(1, max_attempts + 1):
-        pack = llm.generate(_system(), prompt, ContentPack, effort="high", max_tokens=32000)
-        issues = check_pack(pack, channels)
+    pack = llm.generate(_system(), prompt, ContentPack, effort="high", max_tokens=32000)
+    issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs)
+    for attempt in range(2, max_attempts + 1):
         if not any(issues.values()):
             break
-        log.warning("percobaan %s gagal pemeriksaan: %s", attempt, issues)
-        prompt = build_prompt(pillar, topic, headlines, insight) + (
-            "\n\nVersi sebelumnya ditolak pemeriksa otomatis karena:\n"
-            + "\n".join(f"- [{k}] {i}" for k, v in issues.items() for i in v)
-            + "\nPerbaiki semua poin itu."
-        )
-    assert pack is not None
+        # Hemat token: hanya bagian yang gagal yang dibuat ulang, bukan seluruh paket.
+        fields = failing_fields(issues)
+        log.warning("percobaan %s: ulang %s karena %s", attempt, fields, issues)
+        fix = llm.generate(_system(), repair_prompt(prompt, pack, fields, issues), repair_model(fields),
+                           effort="high", max_tokens=32000)
+        pack = pack.model_copy(update={f: getattr(fix, f) for f in fields})
+        issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs)
 
     s = get_settings()
     ids = []

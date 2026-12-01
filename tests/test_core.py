@@ -3,6 +3,7 @@ from datetime import date
 
 import httpx
 import pytest
+import seo_sample
 
 from rmkt import guardrails, llm
 from rmkt.config import get_settings
@@ -80,11 +81,8 @@ def _pack(markdown_extra="", thread=None, headline="Pernah bingung total nilai a
     return generator.ContentPack(
         image=generator.ImageBrief(photo_query="person counting money", headline=headline,
                                    highlight="Nilai aset", alt_text="Orang menghitung uang di meja"),
-        article=generator.Article(
-            title="Kenapa investasi perlu dicatat", slug="kenapa-investasi-perlu-dicatat",
-            meta_description="m", keywords=["catat investasi"],
-            markdown="Isi artikel. Mulai dari Rp. 100.000." + markdown_extra + "\n\n" + guardrails.DISCLAIMER,
-        ),
+        article=generator.Article(**seo_sample.article(markdown=seo_sample.markdown(
+            opening=f"Soal {seo_sample.KEYWORD}, mulai dari Rp. 100.000 juga bisa." + markdown_extra))),
         x_thread=thread or ["Hook", "Isi 1", "Isi 2", "Follow untuk edukasi harian"],
         tiktok=generator.TikTokScript(
             hook="Kamu tahu nilai aset kamu?", caption="Yuk catat",

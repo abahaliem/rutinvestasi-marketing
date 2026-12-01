@@ -86,7 +86,10 @@ def _anthropic(system: str, prompt: str, output: type[T], model: str, effort: st
         raise RuntimeError(f"keluaran terpotong max_tokens (request {resp._request_id})")
     if resp.parsed_output is None:
         raise RuntimeError(f"keluaran tidak bisa diparse (request {resp._request_id})")
-    log.info("llm anthropic model=%s in=%s out=%s", resp.model, resp.usage.input_tokens, resp.usage.output_tokens)
+    u = resp.usage
+    log.info("llm anthropic model=%s in=%s cache_read=%s cache_write=%s out=%s", resp.model, u.input_tokens,
+             getattr(u, "cache_read_input_tokens", 0) or 0, getattr(u, "cache_creation_input_tokens", 0) or 0,
+             u.output_tokens)
     return resp.parsed_output
 
 
@@ -107,6 +110,18 @@ def _extract_json(text: str) -> dict:
         if not m:
             raise
         return json.loads(m.group(0))
+
+
+def _openai_usage(usage: dict | None) -> tuple:
+    """(input tanpa cache, input dari cache, output). Format DeepSeek dan OpenAI; '?' bila server tidak kirim."""
+    if not usage:
+        return "?", "?", "?"
+    prompt = usage.get("prompt_tokens") or 0
+    if "prompt_cache_hit_tokens" in usage:  # DeepSeek
+        cached = usage.get("prompt_cache_hit_tokens") or 0
+    else:  # OpenAI dan sebagian besar server kompatibel
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+    return max(prompt - cached, 0), cached, usage.get("completion_tokens", "?")
 
 
 def _openai_compatible(system: str, prompt: str, output: type[T], model: str, max_tokens: int,
@@ -137,14 +152,15 @@ def _openai_compatible(system: str, prompt: str, output: type[T], model: str, ma
             last_err = RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
             continue
         r.raise_for_status()
-        choice = r.json()["choices"][0]
+        data = r.json()
+        inp, cached, out = _openai_usage(data.get("usage"))
+        log.info("llm openai_compatible model=%s in=%s cache_read=%s out=%s", model, inp, cached, out)
+        choice = data["choices"][0]
         text = choice["message"].get("content") or ""
         if choice.get("finish_reason") == "length":
             raise RuntimeError("keluaran terpotong max_tokens")
         try:
-            result = output.model_validate(_extract_json(text))
-            log.info("llm openai_compatible model=%s ok", model)
-            return result
+            return output.model_validate(_extract_json(text))
         except (json.JSONDecodeError, ValidationError) as e:
             last_err = e
             messages += [
