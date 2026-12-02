@@ -227,6 +227,9 @@ def create_app(db: DB | None = None) -> FastAPI:
         r = get_content(content_id)
         if r["status"] == "published":
             raise HTTPException(409, "konten yang sudah terbit tidak bisa diedit")
+        old = json.loads(r["payload"])
+        if old.get("source_urls") and "source_urls" not in body.payload:
+            body.payload["source_urls"] = old["source_urls"]  # sumber berita bukan isian dashboard
         try:
             used, slugs = generator.seo_history(db, r["day"]) if r["channel"] == "article" else ((), ())
             issues = generator.check_channel(r["channel"], body.payload, used_keywords=used, blog_slugs=slugs)

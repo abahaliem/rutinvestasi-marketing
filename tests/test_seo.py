@@ -255,3 +255,61 @@ def test_system_prompt_has_review_rules():
     s = generator.SYSTEM
     assert "900-1100 kata" in s and "60 kata" in s and "sumber resmi" in s
     assert "nggak" in s and "LPS" in s
+
+
+# ---------------- artikel dari berita: wajib tautkan sumbernya ----------------
+
+NEWS_URL = "https://finance.detik.com/sosok/d-8779090/warren-buffett-meninggal-di-usia-96-tahun"
+
+
+def test_news_source_link_allowed_when_given():
+    md = sample.markdown(source=f"[OJK](https://www.ojk.go.id), dan beritanya di [detikFinance]({NEWS_URL})")
+    assert check(sample.article(markdown=md, source_urls=[NEWS_URL])) == []
+
+
+def test_news_article_must_link_its_source():
+    issues = check(sample.article(source_urls=[NEWS_URL]))
+    assert any("sumber berita" in i for i in issues)
+
+
+def test_news_link_not_given_still_rejected():
+    md = sample.markdown(source=f"[OJK](https://www.ojk.go.id) dan [detik]({NEWS_URL})")
+    assert any("link luar" in i for i in check(sample.article(markdown=md)))
+
+
+def test_calendar_article_needs_no_news_source():
+    assert check(sample.article(source_urls=[])) == []
+
+
+def test_check_channel_reads_sources_from_payload():
+    from rmkt.content import generator
+
+    md = sample.markdown(source=f"[OJK](https://www.ojk.go.id) dan [detikFinance]({NEWS_URL})")
+    assert generator.check_channel("article", sample.article(markdown=md, source_urls=[NEWS_URL])) == []
+
+
+def test_dashboard_edit_keeps_news_sources(tmp_path, monkeypatch):
+    """Edit dari dashboard tanpa field source_urls tetap memakai sumber berita yang tersimpan."""
+    from fastapi.testclient import TestClient
+
+    from rmkt.config import get_settings
+    from rmkt.db import DB
+    from rmkt.web.api import create_app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setenv("DASHBOARD_TOKEN", "t" * 32)
+    get_settings.cache_clear()
+    try:
+        db = DB(get_settings().db_path)
+        cid = db.upsert_content("2026-12-04", "article", "tren",
+                                sample.article(source_urls=[NEWS_URL]), "blocked", [])
+        c = TestClient(create_app(db), headers={"Authorization": "Bearer " + "t" * 32})
+        r = c.put(f"/api/content/{cid}", json={"payload": sample.article()}).json()
+        assert any("sumber berita" in i for i in r["issues"])
+        stored = db.content(cid)
+        import json
+        assert json.loads(stored["payload"])["source_urls"] == [NEWS_URL]
+    finally:
+        get_settings.cache_clear()

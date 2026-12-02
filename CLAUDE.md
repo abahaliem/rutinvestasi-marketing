@@ -23,7 +23,8 @@ server; lihat README.md.
 - SEO artikel dicek di `src/rmkt/content/seo.py`: satu `focus_keyword` unik (ada di judul, paragraf
   pertama, dan satu H2), 900-1100 kata (cek 850-1200), paragraf maks 60 kata, FAQ, link internal
   hanya ke halaman yang ada di `seo.INTERNAL_PAGES` atau artikel yang sudah terbit (wajib 1 artikel
-  terkait bila ada), minimal 1 link `seo.OFFICIAL_SOURCES` (link luar lain ditolak), anchor
+  terkait bila ada), minimal 1 link `seo.OFFICIAL_SOURCES` (link luar lain ditolak, kecuali URL
+  berita di payload `source_urls` artikel hari tren, yang wajib ditautkan minimal 1), anchor
   deskriptif, dan "nggak/gak" maks 5 kali (boleh, tapi dibatasi). Slug mengikuti validasi endpoint web.
 - Gaya natural seperti orang ngobrol, berangkat dari keresahan pembaca (curhat), tanpa klise AI.
   Curhat ditulis sebagai keresahan umum; akun resmi tidak boleh mengarang testimoni atau kisah

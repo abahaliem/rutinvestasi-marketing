@@ -68,8 +68,10 @@ def test_choose_trending_topic_returns_topic_and_its_news(monkeypatch):
         {"candidate": 1, "topic": "Pelajaran investasi jangka panjang dari Warren Buffett"}, calls))
     got = trends.choose_topic(trends.parse_trends(RSS), MARKET, used=set())
     assert got is not None
-    topic, facts = got
+    topic, facts, urls = got
     assert topic == "Pelajaran investasi jangka panjang dari Warren Buffett"
+    assert urls == ["https://contoh.com/buffett", "https://contoh.com/pesan"]
+    assert "Tautkan minimal 1" in facts
     assert "warren buffett" in facts and "https://contoh.com/buffett" in facts and "CNBC Indonesia" in facts
     _, prompt, _, kw = calls[0]
     assert "harga emas" in prompt and "IHSG ditutup menguat" in prompt
@@ -78,8 +80,8 @@ def test_choose_trending_topic_returns_topic_and_its_news(monkeypatch):
 
 def test_choose_market_news_candidate(monkeypatch):
     monkeypatch.setattr(trends.llm, "generate", _llm({"candidate": 4, "topic": "Cara membaca IHSG"}))
-    topic, facts = trends.choose_topic(trends.parse_trends(RSS), MARKET, used=set())
-    assert topic == "Cara membaca IHSG" and "https://contoh.com/ihsg" in facts
+    topic, facts, urls = trends.choose_topic(trends.parse_trends(RSS), MARKET, used=set())
+    assert topic == "Cara membaca IHSG" and "https://contoh.com/ihsg" in facts and urls == ["https://contoh.com/ihsg"]
 
 
 @pytest.mark.parametrize("choice", [{"candidate": 0, "topic": ""}, {"candidate": 99, "topic": "x"},
@@ -116,17 +118,18 @@ def test_selector_prompt_keeps_education():
 
 def test_daily_topic_prefers_trend(db, monkeypatch):
     monkeypatch.setattr(trends, "fetch_trends", lambda: trends.parse_trends(RSS))
-    monkeypatch.setattr(trends, "choose_topic", lambda t, items, used: ("Topik tren", "FAKTA-TREN"))
-    pillar, topic, context = generator.pick_daily_topic(db, TREND_DAY, MARKET)
-    assert (pillar, topic) == ("tren", "Topik tren")
+    monkeypatch.setattr(trends, "choose_topic",
+                        lambda t, items, used: ("Topik tren", "FAKTA-TREN", ["https://contoh.com/buffett"]))
+    pillar, topic, context, urls = generator.pick_daily_topic(db, TREND_DAY, MARKET)
+    assert (pillar, topic, urls) == ("tren", "Topik tren", ["https://contoh.com/buffett"])
     assert "FAKTA-TREN" in context and "IHSG ditutup menguat" in context
 
 
 def test_daily_topic_falls_back_to_calendar(db, monkeypatch):
     monkeypatch.setattr(trends, "fetch_trends", lambda: [])
     monkeypatch.setattr(trends, "choose_topic", lambda t, items, used: None)
-    pillar, topic, context = generator.pick_daily_topic(db, TREND_DAY, MARKET)
-    assert pillar in generator.topics.PILLARS and topic in generator.topics.PILLARS[pillar]
+    pillar, topic, context, urls = generator.pick_daily_topic(db, TREND_DAY, MARKET)
+    assert pillar in generator.topics.PILLARS and topic in generator.topics.PILLARS[pillar] and urls == []
     assert "IHSG ditutup menguat" in context
 
 
@@ -135,13 +138,18 @@ def test_generate_daily_uses_trend_facts_in_prompt(db, monkeypatch):
 
     monkeypatch.setattr(generator.news, "fetch_news", lambda: [])
     monkeypatch.setattr(trends, "fetch_trends", lambda: trends.parse_trends(RSS))
-    monkeypatch.setattr(trends, "choose_topic", lambda t, items, used: ("Topik tren", "FAKTA-TREN"))
+    monkeypatch.setattr(trends, "choose_topic",
+                        lambda t, items, used: ("Topik tren", "FAKTA-TREN", ["https://contoh.com/buffett"]))
     prompts = []
     monkeypatch.setattr(generator.llm, "generate",
                         lambda s, p, output, **k: prompts.append(p) or _fake_article_pack(output))
     ids = generator.generate_daily(db, TREND_DAY)
     assert "Topik tren" in prompts[0] and "FAKTA-TREN" in prompts[0]
-    assert db.content(ids[0])["topic"] == "Topik tren"
+    row = db.content(ids[0])
+    assert row["topic"] == "Topik tren"
+    payload = generator.json.loads(row["payload"])
+    assert payload["source_urls"] == ["https://contoh.com/buffett"]
+    assert any("sumber berita" in i for i in generator.json.loads(row["issues"]))  # sampel tanpa link berita
     assert "Topik tren" in db.used_topics()
 
 
@@ -161,5 +169,5 @@ def test_trend_and_calendar_days_alternate():
 def test_calendar_day_never_checks_trends(db, monkeypatch):
     monkeypatch.setattr(trends, "fetch_trends", lambda: pytest.fail("hari kalender tidak cek tren"))
     monkeypatch.setattr(trends, "choose_topic", lambda *a: pytest.fail("hari kalender tidak cek tren"))
-    pillar, topic, context = generator.pick_daily_topic(db, CALENDAR_DAY, MARKET)
+    pillar, topic, context, urls = generator.pick_daily_topic(db, CALENDAR_DAY, MARKET)
     assert pillar in generator.topics.PILLARS and "IHSG ditutup menguat" in context
