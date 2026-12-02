@@ -20,9 +20,22 @@ INTERNAL_PAGES = {
     "/register": "Daftar akun Rutinvestasi",
 }
 
+# Sumber resmi untuk topik keuangan (YMYL). Hanya URL persis ini yang boleh ditautkan, supaya AI
+# tidak mengarang alamat halaman dalam yang ternyata 404.
+OFFICIAL_SOURCES = {
+    "https://www.ojk.go.id": "OJK: cek izin dan legalitas produk keuangan",
+    "https://www.lps.go.id": "LPS: penjaminan simpanan bank (termasuk deposito) sampai batas tertentu",
+    "https://www.idx.co.id": "Bursa Efek Indonesia: saham, lot, dan data emiten",
+    "https://www.ksei.co.id": "KSEI: penyimpanan efek dan AKSes",
+    "https://www.djppr.kemenkeu.go.id": "DJPPR Kemenkeu: Surat Berharga Negara (SBN) yang dijamin negara",
+    "https://www.bi.go.id": "Bank Indonesia: suku bunga acuan dan inflasi",
+}
+
 TITLE_MAX = 65
 META_MIN, META_MAX = 120, 160
-WORDS_MIN, WORDS_MAX = 800, 1500   # prompt meminta 900-1300; ada kelonggaran
+WORDS_MIN, WORDS_MAX = 850, 1200   # prompt meminta 900-1100; ada kelonggaran
+PARAGRAPH_MAX = 60                  # kata per paragraf, supaya enak dibaca di HP
+INFORMAL_MAX = 5                    # "nggak" boleh, tapi dibatasi supaya tetap kredibel
 SLUG_MAX = 120
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 FAQ_MIN = 3
@@ -30,6 +43,9 @@ FAQ_MIN = 3
 _LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)[^)]*\)")
 _H2 = re.compile(r"^##\s+(.+)$", re.MULTILINE)
 _FAQ_H2 = re.compile(r"faq|pertanyaan", re.IGNORECASE)
+_INFORMAL = re.compile(r"\b(?:nggak|ngga|enggak|gak)\b", re.IGNORECASE)
+_GENERIC_ANCHORS = {"di sini", "disini", "sini", "klik", "klik di sini", "klik disini", "link ini",
+                    "tautan ini", "ini", "link", "tautan", "selengkapnya", "baca selengkapnya"}
 
 
 def word_count(markdown: str) -> int:
@@ -62,6 +78,21 @@ def _faq_questions(markdown: str) -> int:
 
 def _host(url: str) -> str:
     return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def _paragraphs(markdown: str) -> list[str]:
+    """Blok teks biasa: tanpa judul, daftar, tabel, dan kutipan."""
+    out = []
+    for block in re.split(r"\n\s*\n", markdown.strip()):
+        b = block.strip()
+        if b and not re.match(r"(#|[-*+] |\d+[.)] |\||>)", b):
+            out.append(b)
+    return out
+
+
+def _official(url: str) -> bool:
+    u = url.rstrip("/").lower().replace("://www.", "://")
+    return any(u == s.replace("://www.", "://") for s in OFFICIAL_SOURCES)
 
 
 def _internal_paths(markdown: str, site_url: str) -> list[str]:
@@ -113,6 +144,16 @@ def check_article(article: dict, site_url: str, *, used_keywords: Iterable[str] 
     if _faq_questions(md) < FAQ_MIN:
         issues.append(f"bagian FAQ (H2 'Pertanyaan yang sering muncul' + minimal {FAQ_MIN} pertanyaan H3) tidak ada")
 
+    long_paras = [n for n in (word_count(p) for p in _paragraphs(md)) if n > PARAGRAPH_MAX]
+    if long_paras:
+        issues.append(f"{len(long_paras)} paragraf lebih dari {PARAGRAPH_MAX} kata "
+                      f"(terpanjang {max(long_paras)}); pecah jadi paragraf pendek")
+    informal = len(_INFORMAL.findall(md))
+    if informal > INFORMAL_MAX:
+        issues.append(f"kata 'nggak/gak/enggak' muncul {informal} kali (maks {INFORMAL_MAX}); "
+                      "pakai 'tidak' di sebagian besar kalimat")
+
+    blog_slugs = set(blog_slugs)
     allowed = set(INTERNAL_PAGES) | {f"/blog/{s}" for s in blog_slugs}
     paths = _internal_paths(md, site_url)
     if not paths:
@@ -120,6 +161,19 @@ def check_article(article: dict, site_url: str, *, used_keywords: Iterable[str] 
     for p in paths:
         if p not in allowed:
             issues.append(f"link internal ke halaman yang tidak ada: {p}")
+    if blog_slugs and not any(p.startswith("/blog/") for p in paths):
+        issues.append("belum ada link ke artikel terkait di /blog")
+
+    site = _host(site_url)
+    externals = [t for _, t in _LINK.findall(md) if t.startswith("http") and _host(t) != site]
+    for t in externals:
+        if not _official(t):
+            issues.append(f"link luar hanya boleh ke sumber resmi yang terdaftar: {t[:80]}")
+    if not any(_official(t) for t in externals):
+        issues.append("belum ada link ke sumber resmi (OJK, LPS, BEI, KSEI, DJPPR, atau BI)")
+    for text, _ in _LINK.findall(md):
+        if _norm(text) in _GENERIC_ANCHORS:
+            issues.append(f"anchor link '{text}' tidak deskriptif; tulis nama halamannya")
     return issues
 
 
@@ -128,9 +182,11 @@ def prompt_context(site_url: str, *, used_keywords: Iterable[str] = (), blog_slu
     base = site_url.rstrip("/")
     lines = ["Halaman rutinvestasi.com yang boleh ditautkan dari artikel (pakai URL persis):"]
     lines += [f"- {base}{p}: {desc}" for p, desc in INTERNAL_PAGES.items()]
+    lines.append("Sumber resmi yang boleh ditautkan (pakai URL persis, minimal 1):")
+    lines += [f"- {u}: {desc}" for u, desc in OFFICIAL_SOURCES.items()]
     slugs = sorted(blog_slugs)
     if slugs:
-        lines.append("Artikel yang sudah terbit (boleh ditautkan bila relevan):")
+        lines.append("Artikel yang sudah terbit (wajib tautkan minimal 1 yang paling terkait):")
         lines += [f"- {base}/blog/{s}" for s in slugs]
     used = sorted({_norm(k) for k in used_keywords if k.strip()})
     if used:

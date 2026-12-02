@@ -39,6 +39,14 @@ _ADVICE = [
 ]
 _ADVICE_RE = [re.compile(p, re.IGNORECASE if "[A-Z]" not in p else 0) for p in _ADVICE]
 
+# Rutinvestasi baru mulai: jangan mengarang pembaca/pengguna yang bercerita ke akun resmi.
+_AUDIENCE_CLAIMS = re.compile(
+    r"(?:cerita|curhat|bilang|mengeluh|bertanya|nanya)\s+(?:ke|kepada|pada|sama)\s+kami"
+    r"|\bpengguna\s+(?:kami|rutinvestasi)\b"
+    r"|\bkami\s+(?:sering\s+)?(?:dapat|menerima|terima)\s+(?:banyak\s+)?(?:pertanyaan|cerita|curhat|pesan)",
+    re.IGNORECASE,
+)
+
 X_LIMIT = 280
 X_URL_LEN = 23
 _URL = re.compile(r"https?://\S+")
@@ -70,6 +78,19 @@ def check_text(text: str) -> list[str]:
         m = rx.search(text)
         if m:
             issues.append(f"terdengar seperti ajakan/janji investasi: '{m.group(0)}'")
+    return issues
+
+
+def check_content(text: str) -> list[str]:
+    """Pemeriksaan konten harian akun resmi: aturan umum + tanpa klaim pembaca/pengguna karangan.
+
+    Balasan ke orang sungguhan memakai `check_text` saja, karena boleh mengajak "cerita ke kami".
+    """
+    issues = check_text(text)
+    m = _AUDIENCE_CLAIMS.search(text)
+    if m:
+        issues.append(f"klaim pembaca/pengguna yang belum tentu ada: '{m.group(0)}' "
+                      "(tulis sebagai keresahan umum, mis. 'banyak orang merasa')")
     return issues
 
 

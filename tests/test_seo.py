@@ -175,6 +175,83 @@ def test_dashboard_edit_checks_keyword_against_other_articles(tmp_path, monkeypa
         reused = sample.article(focus_keyword="dana darurat")
         r = c.put(f"/api/content/{cid}", json={"payload": reused}).json()
         assert r["status"] == "blocked" and any("sudah dipakai" in i for i in r["issues"])
-        assert c.put(f"/api/content/{cid}", json={"payload": sample.article()}).json()["issues"] == []
+        related = sample.markdown(link="https://rutinvestasi.com/blog/dana-darurat-itu-apa")
+        ok = c.put(f"/api/content/{cid}", json={"payload": sample.article(markdown=related)}).json()
+        assert ok["issues"] == []
     finally:
         get_settings.cache_clear()
+
+
+# ---------------- review artikel 2 Des 2026 (task Notion tim web) ----------------
+
+@pytest.mark.parametrize("n, ok", [(14, False), (20, True), (24, False)])
+def test_word_count_target_tightened(n, ok):
+    """Prompt meminta 900-1.100 kata; pengecekan memberi kelonggaran 850-1.200."""
+    issues = check(sample.article(markdown=sample.markdown(body_paragraphs=n)))
+    assert (not any("kata)" in i or " kata (" in i for i in issues)) == ok, (seo.word_count(
+        sample.markdown(body_paragraphs=n)), issues)
+
+
+def test_long_paragraph_flagged():
+    long = " ".join(["kata"] * 61)
+    md = sample.markdown(opening=f"Soal {sample.KEYWORD}, {long}.")
+    assert any("paragraf" in i and "60" in i for i in check(sample.article(markdown=md)))
+
+
+def test_paragraph_of_60_words_ok():
+    md = sample.markdown(opening=f"Soal {sample.KEYWORD}, " + " ".join(["kata"] * 57) + ".")
+    assert check(sample.article(markdown=md)) == []
+
+
+def test_official_source_link_required():
+    md = sample.markdown(source="OJK")
+    assert any("sumber resmi" in i for i in check(sample.article(markdown=md)))
+
+
+@pytest.mark.parametrize("src", ["[LPS](https://www.lps.go.id)", "[BEI](https://idx.co.id/)",
+                                 "[KSEI](https://www.ksei.co.id)"])
+def test_official_sources_accepted(src):
+    assert check(sample.article(markdown=sample.markdown(source=src))) == []
+
+
+@pytest.mark.parametrize("src", ["[blog](https://contoh-blog.com/investasi)",
+                                 "[OJK](https://www.ojk.go.id/id/halaman-karangan-ai)"])
+def test_unknown_external_link_flagged(src):
+    """Link luar hanya ke URL sumber resmi yang terdaftar, supaya AI tidak mengarang URL yang 404."""
+    assert any("link luar" in i for i in check(sample.article(markdown=sample.markdown(source=src))))
+
+
+@pytest.mark.parametrize("anchor", ["di sini", "klik di sini", "link ini", "Sini"])
+def test_generic_anchor_flagged(anchor):
+    md = sample.markdown(anchor=anchor)
+    assert any("anchor" in i for i in check(sample.article(markdown=md)))
+
+
+def test_related_article_link_required_when_blog_has_articles():
+    issues = check(sample.article(), blog_slugs={"cara-hitung-nilai-aset"})
+    assert any("artikel terkait" in i for i in issues)
+
+
+def test_informal_nggak_allowed_occasionally():
+    """'nggak' tidak dilarang, hanya dibatasi."""
+    md = sample.markdown(opening=f"Pernah nggak kamu ragu? Soal {sample.KEYWORD}, nggak usah takut. Gak perlu ribet.")
+    assert check(sample.article(markdown=md)) == []
+
+
+def test_informal_nggak_overused_flagged():
+    md = sample.markdown(opening=f"Soal {sample.KEYWORD}: " + "nggak, " * 4 + "gak, enggak.")
+    issues = check(sample.article(markdown=md))
+    assert any("nggak" in i for i in issues)
+
+
+def test_prompt_context_lists_official_sources():
+    text = seo.prompt_context(SITE)
+    assert "https://www.ojk.go.id" in text and "https://www.lps.go.id" in text
+
+
+def test_system_prompt_has_review_rules():
+    from rmkt.content import generator
+
+    s = generator.SYSTEM
+    assert "900-1100 kata" in s and "60 kata" in s and "sumber resmi" in s
+    assert "nggak" in s and "LPS" in s

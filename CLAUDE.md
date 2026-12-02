@@ -21,11 +21,14 @@ server; lihat README.md.
 - Edukasi, bukan nasihat investasi: tanpa ajakan beli/jual efek tertentu, tanpa janji untung.
 - Artikel wajib memuat disclaimer `guardrails.DISCLAIMER`.
 - SEO artikel dicek di `src/rmkt/content/seo.py`: satu `focus_keyword` unik (ada di judul, paragraf
-  pertama, dan satu H2), 900-1300 kata, FAQ, dan link internal hanya ke halaman yang ada di
-  `seo.INTERNAL_PAGES` atau artikel yang sudah terbit. Slug mengikuti validasi endpoint web.
+  pertama, dan satu H2), 900-1100 kata (cek 850-1200), paragraf maks 60 kata, FAQ, link internal
+  hanya ke halaman yang ada di `seo.INTERNAL_PAGES` atau artikel yang sudah terbit (wajib 1 artikel
+  terkait bila ada), minimal 1 link `seo.OFFICIAL_SOURCES` (link luar lain ditolak), anchor
+  deskriptif, dan "nggak/gak" maks 5 kali (boleh, tapi dibatasi). Slug mengikuti validasi endpoint web.
 - Gaya natural seperti orang ngobrol, berangkat dari keresahan pembaca (curhat), tanpa klise AI.
   Curhat ditulis sebagai keresahan umum; akun resmi tidak boleh mengarang testimoni atau kisah
-  pribadi "aku pakai Rutinvestasi".
+  pribadi "aku pakai Rutinvestasi". Tahap awal murni edukasi: konten harian tidak boleh mengklaim
+  pembaca/pengguna yang cerita ke kami (`guardrails.check_content`); balasan komentar boleh.
 - Link ke situs diberi UTM saat terbit (`src/rmkt/tracking.py`); payload tersimpan tetap tanpa UTM.
   Metrik postingan (`src/rmkt/metrics.py`) hanya lewat API resmi; ringkasannya boleh masuk prompt AI
   sebagai acuan, bukan untuk menyalin kalimat.

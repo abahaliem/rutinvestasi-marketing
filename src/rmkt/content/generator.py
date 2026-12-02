@@ -100,9 +100,11 @@ Gaya bahasa: tulis seperti orang sungguhan ngobrol, bukan seperti brosur atau AI
 - Jelaskan istilah teknis dengan contoh sehari-hari. Tidak menggurui, tidak menghakimi.
 - Seperti teman yang paham keuangan dan pernah ada di posisi yang sama, bukan sales.
 - Jujur soal siapa yang bicara: ini akun resmi Rutinvestasi. Curhat ditulis sebagai keresahan
-  yang umum ("Pernah nggak sih kamu...", "Banyak yang cerita ke kami..."), BUKAN sebagai kisah
+  yang umum ("Pernah nggak sih kamu...", "Banyak orang merasa..."), BUKAN sebagai kisah
   pribadi palsu seorang pengguna. Jangan mengarang testimoni, nama orang, atau pengalaman
   "aku/saya pakai Rutinvestasi".
+- Rutinvestasi baru mulai, jadi konten murni edukasi. Jangan menulis seolah ada pembaca atau
+  pengguna yang bercerita, bertanya, atau curhat ke kami, dan jangan menyebut jumlah pengguna.
 
 Aturan wajib (konten yang melanggar akan ditolak sistem):
 - Rupiah selalu ditulis penuh dengan format "Rp. 1.234.567". Jangan pernah menulis rb, ribu, jt, juta,
@@ -123,11 +125,25 @@ Format:
   - Pilih satu kata kunci utama (focus_keyword) yang benar-benar diketik orang di Google.
     Tulis persis (huruf besar/kecil bebas) di judul, paragraf pertama, dan minimal satu subjudul H2.
     Jangan diulang-ulang berlebihan; sisanya pakai variasi kata yang wajar.
-  - Panjang 900-1300 kata. Subjudul H2/H3 yang menjawab pertanyaan pembaca.
+  - Panjang 900-1100 kata. Jawab inti pertanyaan pembaca di 2-3 kalimat pertama, lalu jangan
+    mengulang isi pembuka di bagian lain. Subjudul H2/H3 yang menjawab pertanyaan pembaca.
+  - Paragraf maksimal 60 kata (enak dibaca di HP). Pecah paragraf yang lebih panjang.
   - Sebelum disclaimer, tambahkan H2 "Pertanyaan yang sering muncul" berisi 3-4 pertanyaan
     sebagai H3 (diakhiri tanda tanya), masing-masing dijawab 1-3 kalimat.
   - Sisipkan 1-3 link internal Markdown ke halaman rutinvestasi.com dari daftar yang diberikan,
-    di kalimat yang relevan. Jangan membuat URL lain di rutinvestasi.com.
+    di kalimat yang relevan. Jangan membuat URL lain di rutinvestasi.com. Bila ada artikel yang
+    sudah terbit, tautkan minimal 1 yang paling terkait.
+  - Teks link (anchor) harus deskriptif, misalnya "kalkulator investasi rutin", bukan "di sini".
+  - Topik uang dinilai ketat oleh Google (YMYL): tautkan minimal 1 sumber resmi dari daftar yang
+    diberikan (OJK, LPS, BEI, KSEI, DJPPR, BI), pakai URL persis. Jangan menautkan situs lain.
+  - Fakta harus spesifik dan bisa dicek, jangan generalisasi kabur. Contoh: "SBN dijamin negara,
+    deposito dijamin LPS sampai batas tertentu", bukan "semua instrumen selain yang dijamin
+    pemerintah punya risiko".
+  - Daftar keywords meniru kata yang diketik orang di Google (misalnya "investasi modal kecil
+    untuk pemula", "cara mulai investasi dengan uang sedikit"). Jangan memasukkan nominal ke
+    keywords; nominal di isi artikel tetap ditulis "Rp. 1.234.567".
+  - Gaya santai tetap, tapi pakai "tidak" di sebagian besar kalimat. "nggak" boleh sesekali untuk
+    kesan ngobrol, maksimal 5 kali per artikel, supaya tetap terasa kredibel untuk topik uang.
 - Thread X: post pertama adalah keresahan yang bikin orang berhenti scroll. Post terakhir mengajak follow untuk edukasi harian
   dan boleh menyertakan {{site}}. Tanpa hashtag berlebihan (maks 1 per post).
 - Threads: bukan salinan thread X. Lebih santai dan personal, boleh lebih panjang per post,
@@ -235,7 +251,7 @@ def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] =
                   blog_slugs: Iterable[str] = ()) -> list[str]:
     """Periksa satu kanal (dipakai juga saat konten diedit dari dashboard)."""
     if channel == "article":
-        issues = guardrails.check_text(
+        issues = guardrails.check_content(
             f"{payload['title']}\n{payload['meta_description']}\n{payload['markdown']}")
         if guardrails.DISCLAIMER not in payload["markdown"]:
             issues.append("disclaimer tidak ada di artikel")
@@ -243,7 +259,7 @@ def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] =
                                           used_keywords=used_keywords, blog_slugs=blog_slugs)
     if channel == "x_thread":
         posts = payload["posts"]
-        issues = guardrails.check_text("\n".join(posts)) + guardrails.check_x_posts(posts)
+        issues = guardrails.check_content("\n".join(posts)) + guardrails.check_x_posts(posts)
         if not 3 <= len(posts) <= 12:
             issues.append(f"jumlah post thread tidak wajar: {len(posts)}")
         return issues
@@ -251,13 +267,13 @@ def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] =
         scenes = payload["scenes"]
         text = "\n".join([payload["hook"], payload["caption"],
                           *[sc["narration"] + "\n" + sc["on_screen_text"] for sc in scenes]])
-        issues = guardrails.check_text(text)
+        issues = guardrails.check_content(text)
         if not scenes:
             issues.append("skrip tanpa adegan")
         return issues
     if channel == "threads":
         posts = payload["posts"]
-        issues = guardrails.check_text("\n".join(posts))
+        issues = guardrails.check_content("\n".join(posts))
         for i, p in enumerate(posts, 1):
             if not p.strip():
                 issues.append(f"post #{i} kosong")
@@ -268,7 +284,7 @@ def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] =
         return issues
     if channel in VIDEO_CHANNELS:
         caption = video_caption(payload)
-        issues = guardrails.check_text(caption + "\n" + payload.get("title", ""))
+        issues = guardrails.check_content(caption + "\n" + payload.get("title", ""))
         if not payload["caption"].strip():
             issues.append("caption kosong")
         if channel == "instagram" and len(caption) > INSTAGRAM_CAPTION_LIMIT:
@@ -321,7 +337,7 @@ def check_pack(pack: BaseModel, channels: tuple[str, ...] | list[str] = CHANNELS
               for ch, p in pack_payloads(pack).items() if ch in channels}
     # Teks di gambar ikut diperiksa; masalahnya ditempel ke artikel (gambar dipakai bersama).
     img = pack.image
-    img_issues = guardrails.check_text(f"{img.headline}\n{img.highlight}\n{img.alt_text}")
+    img_issues = guardrails.check_content(f"{img.headline}\n{img.highlight}\n{img.alt_text}")
     if not img.headline.strip():
         img_issues.append("judul gambar kosong")
     issues["article"] = issues.get("article", []) + [IMAGE_ISSUE + i for i in img_issues]
