@@ -32,6 +32,10 @@ server; lihat README.md.
 - Link ke situs diberi UTM saat terbit (`src/rmkt/tracking.py`); payload tersimpan tetap tanpa UTM.
   Metrik postingan (`src/rmkt/metrics.py`) hanya lewat API resmi; ringkasannya boleh masuk prompt AI
   sebagai acuan, bukan untuk menyalin kalimat.
+- Topik harian selang-seling (`generator.is_trend_day`): satu hari dari kalender `topics.py`, hari
+  berikutnya dari yang ramai dicari (`src/rmkt/content/trends.py`: RSS resmi Google Trends Indonesia +
+  berita pasar), dipilih model filter hanya bila ada sudut edukasi keuangan yang jujur.
+  Fakta peristiwa hanya dari berita kandidat itu. Tidak cocok atau gagal: kalender `topics.py`.
 - Satu gambar per hari (`src/rmkt/content/image.py`): foto Pixabay + kartu brand 1200x675, dipakai
   artikel, X, Threads, dan Facebook. Teks di gambar ikut diperiksa guardrails.
 

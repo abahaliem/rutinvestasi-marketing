@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, create_model
 from .. import guardrails, llm
 from ..config import get_settings
 from ..db import DB
-from . import news, seo, topics
+from . import news, seo, topics, trends
 
 log = logging.getLogger(__name__)
 
@@ -371,10 +371,25 @@ def repair_prompt(prompt: str, pack: BaseModel, fields: list[str], issues: dict[
             "dan perbaiki semua poin itu.")
 
 
+def is_trend_day(day: date) -> bool:
+    """Selang-seling: hari ordinal genap ambil dari tren Google, hari ganjil dari kalender edukasi."""
+    return day.toordinal() % 2 == 0
+
+
+def pick_daily_topic(db: DB, day: date, market: list[news.NewsItem]) -> tuple[str, str, str]:
+    """(pilar, topik, konteks berita). Hari tren: yang ramai dicari (bila ada yang cocok); hari lain: kalender."""
+    used = db.used_topics()
+    chosen = trends.choose_topic(trends.fetch_trends(), market, used) if is_trend_day(day) else None
+    if chosen:
+        topic, facts = chosen
+        return "tren", topic, f"{facts}\n\nBerita pasar lain:\n{news.as_prompt(market)}"
+    pillar, topic = topics.pick_topic(day, used)
+    return pillar, topic, news.as_prompt(market)
+
+
 def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
     """Buat paket konten hari `day` dan simpan per kanal. Mengembalikan id baris content."""
-    pillar, topic = topics.pick_topic(day, db.used_topics())
-    headlines = news.as_prompt(news.fetch_news())
+    pillar, topic, headlines = pick_daily_topic(db, day, news.fetch_news())
     from ..metrics import prompt_insight  # impor di sini: metrics mengimpor klien semua platform
     insight = prompt_insight(db)
     used_keywords, blog_slugs = seo_history(db, day.isoformat())
