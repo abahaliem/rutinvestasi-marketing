@@ -135,7 +135,8 @@ Format:
     sudah terbit, tautkan minimal 1 yang paling terkait.
   - Teks link (anchor) harus deskriptif, misalnya "kalkulator investasi rutin", bukan "di sini".
   - Topik uang dinilai ketat oleh Google (YMYL): tautkan minimal 1 sumber resmi dari daftar yang
-    diberikan (OJK, LPS, BEI, KSEI, DJPPR, BI), pakai URL persis. Jangan menautkan situs lain.
+    diberikan (OJK, LPS, BEI, KSEI, DJPPR, BI), pakai URL persis. Jangan menautkan situs lain,
+    kecuali URL berita yang diberikan untuk artikel dari berita (wajib ditautkan minimal 1).
   - Fakta harus spesifik dan bisa dicek, jangan generalisasi kabur. Contoh: "SBN dijamin negara,
     deposito dijamin LPS sampai batas tertentu", bukan "semua instrumen selain yang dijamin
     pemerintah punya risiko".
@@ -330,11 +331,21 @@ def pack_model(channels: list[str] | tuple[str, ...]) -> type[BaseModel]:
                                                   ContentPack.model_fields[f]) for f in fields})
 
 
+def payloads_with_sources(pack: BaseModel, source_urls: Iterable[str] = ()) -> dict[str, dict]:
+    """Payload per kanal; artikel dari berita menyimpan URL beritanya (dicek SEO, juga saat diedit)."""
+    out = pack_payloads(pack)
+    urls = list(source_urls)
+    if urls and "article" in out:
+        out["article"]["source_urls"] = urls
+    return out
+
+
 def check_pack(pack: BaseModel, channels: tuple[str, ...] | list[str] = CHANNELS, *,
-               used_keywords: Iterable[str] = (), blog_slugs: Iterable[str] = ()) -> dict[str, list[str]]:
+               used_keywords: Iterable[str] = (), blog_slugs: Iterable[str] = (),
+               source_urls: Iterable[str] = ()) -> dict[str, list[str]]:
     """Periksa hanya kanal yang akan disimpan, supaya kanal yang belum login tidak memicu ulang AI."""
     issues = {ch: check_channel(ch, p, used_keywords=used_keywords, blog_slugs=blog_slugs)
-              for ch, p in pack_payloads(pack).items() if ch in channels}
+              for ch, p in payloads_with_sources(pack, source_urls).items() if ch in channels}
     # Teks di gambar ikut diperiksa; masalahnya ditempel ke artikel (gambar dipakai bersama).
     img = pack.image
     img_issues = guardrails.check_content(f"{img.headline}\n{img.highlight}\n{img.alt_text}")
@@ -376,20 +387,21 @@ def is_trend_day(day: date) -> bool:
     return day.toordinal() % 2 == 0
 
 
-def pick_daily_topic(db: DB, day: date, market: list[news.NewsItem]) -> tuple[str, str, str]:
-    """(pilar, topik, konteks berita). Hari tren: yang ramai dicari (bila ada yang cocok); hari lain: kalender."""
+def pick_daily_topic(db: DB, day: date, market: list[news.NewsItem]) -> tuple[str, str, str, list[str]]:
+    """(pilar, topik, konteks berita, URL berita sumber). Hari tren: yang ramai dicari bila ada yang cocok;
+    hari lain: kalender (tanpa URL sumber)."""
     used = db.used_topics()
     chosen = trends.choose_topic(trends.fetch_trends(), market, used) if is_trend_day(day) else None
     if chosen:
-        topic, facts = chosen
-        return "tren", topic, f"{facts}\n\nBerita pasar lain:\n{news.as_prompt(market)}"
+        topic, facts, urls = chosen
+        return "tren", topic, f"{facts}\n\nBerita pasar lain:\n{news.as_prompt(market)}", urls
     pillar, topic = topics.pick_topic(day, used)
-    return pillar, topic, news.as_prompt(market)
+    return pillar, topic, news.as_prompt(market), []
 
 
 def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
     """Buat paket konten hari `day` dan simpan per kanal. Mengembalikan id baris content."""
-    pillar, topic, headlines = pick_daily_topic(db, day, news.fetch_news())
+    pillar, topic, headlines, source_urls = pick_daily_topic(db, day, news.fetch_news())
     from ..metrics import prompt_insight  # impor di sini: metrics mengimpor klien semua platform
     insight = prompt_insight(db)
     used_keywords, blog_slugs = seo_history(db, day.isoformat())
@@ -399,7 +411,8 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
     prompt = build_prompt(pillar, topic, headlines, insight, seo_context, parts=list(model.model_fields))
 
     pack = llm.generate(_system(), prompt, model, effort="high", max_tokens=32000)
-    issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs)
+    issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs,
+                        source_urls=source_urls)
     for attempt in range(2, max_attempts + 1):
         if not any(issues.values()):
             break
@@ -409,11 +422,12 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
         fix = llm.generate(_system(), repair_prompt(prompt, pack, fields, issues), repair_model(fields),
                            effort="high", max_tokens=32000)
         pack = pack.model_copy(update={f: getattr(fix, f) for f in fields})
-        issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs)
+        issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs,
+                            source_urls=source_urls)
 
     s = get_settings()
     ids = []
-    payloads = {ch: p for ch, p in pack_payloads(pack).items() if ch in channels}
+    payloads = {ch: p for ch, p in payloads_with_sources(pack, source_urls).items() if ch in channels}
     for channel, payload in payloads.items():
         ch_issues = issues.get(channel, [])
         if ch_issues:

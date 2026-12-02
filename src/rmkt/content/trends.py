@@ -100,8 +100,8 @@ def _norm(text: str) -> str:
     return " ".join(text.lower().split())
 
 
-def choose_topic(trends: list[Trend], market: list[NewsItem], used: set[str]) -> tuple[str, str] | None:
-    """(topik, fakta untuk prompt) dari kandidat yang ramai, atau None bila tidak ada yang cocok."""
+def choose_topic(trends: list[Trend], market: list[NewsItem], used: set[str]) -> tuple[str, str, list[str]] | None:
+    """(topik, fakta untuk prompt, URL berita) dari kandidat yang ramai, atau None bila tidak ada yang cocok."""
     cands = _candidates(trends, market)
     if not cands:
         return None
@@ -123,9 +123,14 @@ def choose_topic(trends: list[Trend], market: list[NewsItem], used: set[str]) ->
     if _norm(topic) in {_norm(u) for u in used}:
         return None
     label, items = cands[choice.candidate - 1]
+    items = [n for n in items[:5] if n.link.startswith("http")]
+    if not items:
+        return None  # tanpa berita yang bisa ditautkan, fakta tidak bisa dicek pembaca
     facts = [f"Topik ini dipilih karena sedang ramai. {label}.",
              "Berita terkait (fakta tentang peristiwanya HANYA dari sini, sebutkan nama sumbernya, "
              "jangan menambah detail yang tidak ada di sini):"]
-    facts += [f"- [{n.source}] {n.title} — {n.link}" for n in items[:5]]
+    facts += [f"- [{n.source}] {n.title} — {n.link}" for n in items]
+    facts.append("Tautkan minimal 1 berita di atas di artikel sebagai sumber, dengan URL persis dan anchor "
+                 "nama medianya (mis. \"detikFinance\").")
     log.info("topik dari tren: %s (kandidat %s)", topic, choice.candidate)
-    return topic, "\n".join(facts)
+    return topic, "\n".join(facts), [n.link for n in items]

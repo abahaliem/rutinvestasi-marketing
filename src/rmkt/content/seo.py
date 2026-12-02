@@ -164,11 +164,15 @@ def check_article(article: dict, site_url: str, *, used_keywords: Iterable[str] 
     if blog_slugs and not any(p.startswith("/blog/") for p in paths):
         issues.append("belum ada link ke artikel terkait di /blog")
 
+    # Artikel dari berita: URL berita yang diberikan ke AI (disimpan di payload) boleh dan wajib ditautkan.
+    sources = {u.rstrip("/") for u in article.get("source_urls") or () if u}
     site = _host(site_url)
     externals = [t for _, t in _LINK.findall(md) if t.startswith("http") and _host(t) != site]
     for t in externals:
-        if not _official(t):
+        if not _official(t) and t.rstrip("/") not in sources:
             issues.append(f"link luar hanya boleh ke sumber resmi yang terdaftar: {t[:80]}")
+    if sources and not any(t.rstrip("/") in sources for t in externals):
+        issues.append("artikel dari berita belum menautkan sumber beritanya (pakai URL persis dari daftar berita)")
     if not any(_official(t) for t in externals):
         issues.append("belum ada link ke sumber resmi (OJK, LPS, BEI, KSEI, DJPPR, atau BI)")
     for text, _ in _LINK.findall(md):
