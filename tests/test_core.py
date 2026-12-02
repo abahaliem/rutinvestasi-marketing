@@ -272,3 +272,41 @@ def test_telegram_failure_does_not_crash_or_leak_token(monkeypatch, caplog):
     except telegram.TelegramError as e:
         assert "RAHASIA" not in str(e) and e.__cause__ is None
     get_settings.cache_clear()
+
+
+# ---------------- tahap awal: tanpa klaim pengguna/curhat ke kami ----------------
+
+@pytest.mark.parametrize("text", [
+    "Banyak yang cerita ke kami soal satu hal.",
+    "Beberapa pembaca curhat ke kami minggu lalu.",
+    "Banyak pengguna kami bilang begitu.",
+    "Ribuan pengguna Rutinvestasi sudah mencoba.",
+    "Kami sering dapat pertanyaan dari pembaca soal ini.",
+])
+def test_fabricated_audience_claims_flagged(text):
+    assert any("klaim" in i for i in guardrails.check_content(text)), text
+
+
+@pytest.mark.parametrize("text", [
+    "Banyak orang merasa uangnya belum cukup untuk mulai.",
+    "Pernah nggak sih kamu ragu mulai investasi?",
+    "Ceritakan ke teman yang lagi bingung mulai investasi.",
+])
+def test_general_worries_not_flagged(text):
+    assert guardrails.check_content(text) == []
+
+
+def test_replies_may_invite_people_to_talk_to_us():
+    """Balasan ke orang sungguhan boleh mengajak cerita/bertanya; cek klaim hanya untuk konten harian."""
+    assert guardrails.check_text("Boleh cerita ke kami ya, nanti kami bantu jelaskan.") == []
+
+
+def test_content_checks_use_claim_rule():
+    issues = generator.check_channel("threads", {"posts": ["Banyak yang cerita ke kami soal ini.", "b", "c"]})
+    assert any("klaim" in i for i in issues)
+
+
+def test_system_prompt_has_no_story_example_and_forbids_claims():
+    s = generator.SYSTEM
+    assert '("Pernah nggak sih kamu...", "Banyak yang cerita ke kami...")' not in s
+    assert "Rutinvestasi baru mulai" in s
