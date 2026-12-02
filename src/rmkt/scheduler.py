@@ -60,6 +60,10 @@ def _safe(db: DB, name: str, fn, *args):
     return run
 
 
+def _publish(db: DB, channels: frozenset[str]) -> None:
+    pipeline.run_publish(db, channels=channels)
+
+
 def main() -> None:
     s = get_settings()
     db = DB(s.db_path)
@@ -67,10 +71,13 @@ def main() -> None:
 
     gh, gm = map(int, s.content_generate_at.split(":"))
     ph, pm = map(int, s.content_publish_at.split(":"))
+    ah, am = map(int, s.article_publish_at.split(":"))
     sched.add_job(_safe(db, "generate", pipeline.run_generate, db), CronTrigger(hour=gh, minute=gm), id="generate",
                   misfire_grace_time=3600, coalesce=True)
-    sched.add_job(_safe(db, "publish", pipeline.run_publish, db), CronTrigger(hour=ph, minute=pm), id="publish",
-                  misfire_grace_time=3600, coalesce=True)
+    sched.add_job(_safe(db, "publish_article", _publish, db, pipeline.ARTICLE_CHANNELS),
+                  CronTrigger(hour=ah, minute=am), id="publish_article", misfire_grace_time=3600, coalesce=True)
+    sched.add_job(_safe(db, "publish", _publish, db, pipeline.SOCIAL_CHANNELS),
+                  CronTrigger(hour=ph, minute=pm), id="publish", misfire_grace_time=3600, coalesce=True)
     sched.add_job(_safe(db, "mentions", hunter.scan_mentions, db), "interval", minutes=15, id="mentions",
                   coalesce=True, max_instances=1)
     sched.add_job(_safe(db, "comments", comments.scan_comments, db), "interval", minutes=15, id="comments",
@@ -85,6 +92,7 @@ def main() -> None:
     sched.add_job(_safe(db, "telegram", telegram.poll, db, handlers), "interval", seconds=10, id="telegram",
                   coalesce=True, max_instances=1)
 
-    log.info("scheduler mulai: generate %s, publish %s WIB", s.content_generate_at, s.content_publish_at)
+    log.info("scheduler mulai: generate %s, artikel %s, sosmed %s WIB", s.content_generate_at,
+             s.article_publish_at, s.content_publish_at)
     telegram.send("🟢 Mesin pemasaran Rutinvestasi aktif.")
     sched.start()

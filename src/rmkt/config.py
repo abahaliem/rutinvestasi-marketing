@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     llm_filter_model: str = "claude-haiku-5-5"
 
     content_generate_at: str = "05:30"
-    content_publish_at: str = "19:00"
+    content_publish_at: str = "19:00"   # sosmed: puncak pemakaian malam
+    article_publish_at: str = "07:00"   # artikel website: pembaca blog paling aktif pagi hari kerja
     content_auto_publish: bool = True
 
     telegram_bot_token: str = ""

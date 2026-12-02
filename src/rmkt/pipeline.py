@@ -28,6 +28,16 @@ CHANNEL_LABEL = {
 }
 
 
+ARTICLE_CHANNELS = frozenset({"article"})
+SOCIAL_CHANNELS = frozenset(CHANNEL_LABEL) - ARTICLE_CHANNELS
+
+
+def publish_time(channel: str) -> str:
+    """Jam terbit otomatis (WIB): artikel pagi, sosmed malam."""
+    s = get_settings()
+    return s.article_publish_at if channel in ARTICLE_CHANNELS else s.content_publish_at
+
+
 def today() -> date:
     return datetime.now(get_settings().tz).date()
 
@@ -70,7 +80,8 @@ def run_generate(db: DB, day: date | None = None) -> None:
             telegram.send(f"📝 {label} {r['day']} menunggu persetujuan\nTopik: {r['topic']}\n\n{_preview(r)}",
                           buttons=[("✅ Setujui", f"content:ok:{r['id']}"), ("🗑 Buang", f"content:no:{r['id']}")])
     if s.content_auto_publish:
-        telegram.send(f"✅ Konten {day.isoformat()} siap, terbit otomatis pukul {s.content_publish_at} WIB.\n"
+        telegram.send(f"✅ Konten {day.isoformat()} siap. Terbit otomatis: artikel {s.article_publish_at}, "
+                      f"sosmed {s.content_publish_at} WIB.\n"
                       f"Topik: {rows[0]['topic']}")
 
 
@@ -162,10 +173,13 @@ def publish_row(db: DB, row) -> str:
     return ext
 
 
-def run_publish(db: DB, day: date | None = None) -> None:
+def run_publish(db: DB, day: date | None = None, *, channels: frozenset[str] | set[str] | None = None) -> None:
+    """Terbitkan konten approved hari itu; `channels` membatasi kanal (artikel pagi, sosmed malam)."""
     day = day or today()
     done = []
     for row in db.content_for_day(day.isoformat(), status="approved"):
+        if channels is not None and row["channel"] not in channels:
+            continue
         platform = CHANNEL_PLATFORM.get(row["channel"])
         if platform and not db.load_token(platform):
             log.info("lewati terbit %s: %s belum login", row["channel"], platform)
@@ -187,12 +201,12 @@ def content_callback(db: DB):
             db.update_content(content_id, status="rejected")
             return f"{row['channel']} {row['day']} dibuang"
         db.update_content(content_id, status="approved")
-        # Jam terbit sudah lewat? langsung terbitkan.
-        s = get_settings()
-        hh, mm = map(int, s.content_publish_at.split(":"))
-        now = datetime.now(s.tz)
+        # Jam terbit kanal ini sudah lewat? langsung terbitkan kanal ini saja.
+        at = publish_time(row["channel"])
+        hh, mm = map(int, at.split(":"))
+        now = datetime.now(get_settings().tz)
         if row["day"] < now.date().isoformat() or (now.hour, now.minute) >= (hh, mm):
-            run_publish(db, date.fromisoformat(row["day"]))
+            run_publish(db, date.fromisoformat(row["day"]), channels={row["channel"]})
             return f"{row['channel']} {row['day']} disetujui dan diterbitkan"
-        return f"{row['channel']} {row['day']} disetujui, terbit {s.content_publish_at} WIB"
+        return f"{row['channel']} {row['day']} disetujui, terbit {at} WIB"
     return _h
