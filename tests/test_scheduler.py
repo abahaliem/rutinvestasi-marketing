@@ -218,3 +218,87 @@ def test_generate_with_x_login_includes_x_thread(db, monkeypatch):
     ids = generator.generate_daily(db, date(2026, 12, 1))
     assert set(seen[0].model_fields) == {"image", "article", "x_thread"}
     assert sorted(db.content(i)["channel"] for i in ids) == ["article", "x_thread"]
+
+
+# ---------------- artikel terbit pagi, sosmed malam ----------------
+
+def test_article_publish_default_is_morning():
+    from rmkt.config import Settings
+
+    s = Settings(_env_file=None)
+    assert s.article_publish_at == "07:00" and s.content_publish_at == "19:00"
+
+
+def _approved_day(db, day="2026-12-01"):
+    db.upsert_content(day, "article", "t", {"title": "x"}, "approved", [])
+    db.upsert_content(day, "x_thread", "t", {"posts": ["a"]}, "approved", [])
+    db.save_token("x", {"access_token": "a"})
+
+
+def test_publish_articles_only(db, monkeypatch):
+    from rmkt import pipeline
+
+    _approved_day(db)
+    called = []
+    monkeypatch.setattr(pipeline, "publish_one", lambda db, row: called.append(row["channel"]) or "id")
+    monkeypatch.setattr(pipeline.telegram, "send", lambda *a, **k: None)
+    pipeline.run_publish(db, pipeline.date(2026, 12, 1), channels=pipeline.ARTICLE_CHANNELS)
+    assert called == ["article"]
+
+
+def test_publish_social_only(db, monkeypatch):
+    from rmkt import pipeline
+
+    _approved_day(db)
+    called = []
+    monkeypatch.setattr(pipeline, "publish_one", lambda db, row: called.append(row["channel"]) or "id")
+    monkeypatch.setattr(pipeline.telegram, "send", lambda *a, **k: None)
+    pipeline.run_publish(db, pipeline.date(2026, 12, 1), channels=pipeline.SOCIAL_CHANNELS)
+    assert called == ["x_thread"]
+
+
+@pytest.mark.parametrize("channel, expected", [("article", "07:00"), ("x_thread", "19:00"), ("youtube", "19:00")])
+def test_publish_time_per_channel(channel, expected):
+    from rmkt import pipeline
+
+    assert pipeline.publish_time(channel) == expected
+
+
+def test_approval_after_article_time_publishes_only_that_article(db, monkeypatch):
+    from datetime import datetime
+
+    from rmkt import pipeline
+
+    _approved_day(db)
+    cid = db.upsert_content("2026-12-01", "article", "t", {"title": "x"}, "blocked", [])
+    tz = pipeline.get_settings().tz
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz_=None):
+            return datetime(2026, 12, 1, 8, 0, tzinfo=tz)
+
+    monkeypatch.setattr(pipeline, "datetime", Clock)
+    called = []
+    monkeypatch.setattr(pipeline, "publish_one", lambda db, row: called.append(row["channel"]) or "id")
+    monkeypatch.setattr(pipeline.telegram, "send", lambda *a, **k: None)
+    msg = pipeline.content_callback(db)("ok", cid)
+    assert called == ["article"] and "diterbitkan" in msg
+
+
+def test_approval_before_social_time_waits(db, monkeypatch):
+    from datetime import datetime
+
+    from rmkt import pipeline
+
+    cid = db.upsert_content("2026-12-01", "x_thread", "t", {"posts": ["a"]}, "blocked", [])
+    tz = pipeline.get_settings().tz
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz_=None):
+            return datetime(2026, 12, 1, 8, 0, tzinfo=tz)
+
+    monkeypatch.setattr(pipeline, "datetime", Clock)
+    monkeypatch.setattr(pipeline, "publish_one", lambda db, row: pytest.fail("belum jamnya"))
+    assert "19:00" in pipeline.content_callback(db)("ok", cid)

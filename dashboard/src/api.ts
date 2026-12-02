@@ -82,7 +82,7 @@ export interface Summary {
   replies_today: number
   reply_quota: number
   logins: Record<Platform, { connected: boolean; configured: boolean; username?: string; refreshable?: boolean }>
-  schedule: { generate_at: string; publish_at: string; auto_publish: boolean }
+  schedule: { generate_at: string; publish_at: string; article_publish_at: string; auto_publish: boolean }
 }
 
 export interface ChannelPerf {

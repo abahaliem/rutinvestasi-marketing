@@ -200,6 +200,7 @@ def create_app(db: DB | None = None) -> FastAPI:
             "reply_quota": s.x_max_replies_per_day,
             "logins": {p: login(p) for p in PLATFORMS},
             "schedule": {"generate_at": s.content_generate_at, "publish_at": s.content_publish_at,
+                         "article_publish_at": s.article_publish_at,
                          "auto_publish": s.content_auto_publish},
         }
 
@@ -520,6 +521,7 @@ def create_app(db: DB | None = None) -> FastAPI:
             "timezone": s.tz_name,
             "content_generate_at": s.content_generate_at,
             "content_publish_at": s.content_publish_at,
+            "article_publish_at": s.article_publish_at,
             "content_auto_publish": s.content_auto_publish,
             "x_mention_autoreply": s.x_mention_autoreply,
             "x_lead_search_enabled": s.x_lead_search_enabled,

@@ -100,7 +100,7 @@ const JOBS = [
   <div class="stack">
     <div class="row">
       <h1>Ringkasan</h1>
-      <span v-if="data" class="muted">Jadwal: buat {{ data.schedule.generate_at }}, terbit {{ data.schedule.publish_at }} WIB ·
+      <span v-if="data" class="muted">Jadwal: buat {{ data.schedule.generate_at }}, artikel terbit {{ data.schedule.article_publish_at }}, sosmed {{ data.schedule.publish_at }} WIB ·
         {{ data.schedule.auto_publish ? 'terbit otomatis' : 'perlu persetujuan' }}</span>
     </div>
     <p v-if="error" class="card err" role="alert">{{ error }}</p>
