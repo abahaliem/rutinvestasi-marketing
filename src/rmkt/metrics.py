@@ -136,6 +136,8 @@ def tiktok_metrics(db: DB, video_id: str) -> Metric:
 FETCHERS: dict[str, tuple[str, Callable[[DB, str], Metric]]] = {
     "x_thread": ("x", x_metrics),
     "threads": ("threads", threads_metrics),
+    "threads_pagi": ("threads", threads_metrics),
+    "threads_siang": ("threads", threads_metrics),
     "instagram": ("instagram", instagram_metrics),
     "facebook": ("facebook", facebook_metrics),
     "youtube": ("youtube", youtube_metrics),
@@ -175,7 +177,7 @@ def engagement(m: dict) -> int:
 
 
 def _hook(channel: str, payload: dict) -> str:
-    if channel in ("x_thread", "threads"):
+    if channel == "x_thread" or channel.startswith("threads"):
         return (payload.get("posts") or [""])[0]
     if channel == "tiktok":
         return payload.get("hook", "")
@@ -194,9 +196,9 @@ def topic_scores(rows: list[dict]) -> list[dict]:
     for r in measured:
         by_channel.setdefault(r["channel"], []).append(engagement(r))
     med = {ch: max(median(v), 1) for ch, v in by_channel.items()}
-    days: dict[str, dict] = {}
+    days: dict[tuple[str, str], dict] = {}  # postingan Threads tambahan punya topik sendiri di hari yang sama
     for r in measured:
-        d = days.setdefault(r["day"], {"day": r["day"], "topic": r["topic"], "ratios": [], "hooks": {},
+        d = days.setdefault((r["day"], r["topic"]), {"day": r["day"], "topic": r["topic"], "ratios": [], "hooks": {},
                                        "views": 0, "engagement": 0})
         d["ratios"].append(engagement(r) / med[r["channel"]])
         d["views"] += r.get("views") or 0
@@ -216,7 +218,7 @@ def prompt_insight(db: DB) -> str:
     if not get_settings().metrics_feedback:
         return ""
     scores = topic_scores(db.metrics_since(_since(db, get_settings().metrics_days)))
-    if len(scores) < MIN_DAYS_FOR_FEEDBACK:
+    if len({d["day"] for d in scores}) < MIN_DAYS_FOR_FEEDBACK:
         return ""
     n = min(3, len(scores) // 2)
     seen = [d for d in scores[:n] if d["score"] > 0 or d["views"] > 0]

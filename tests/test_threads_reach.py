@@ -90,6 +90,8 @@ def test_insight_empty_when_nobody_saw_anything(db):
     ("Apa itu dividen dan kapan dibagikan", "Saham"),
     ("Kesalahan mencatat investasi di Excel yang sering terjadi", "Investasi"),
     ("Cara mengenali pinjaman online ilegal", "Keuangan Pribadi"),
+    ("Apa itu diversifikasi dan kenapa jangan taruh semua di satu tempat", "Investasi"),
+    ("Profil risiko: konservatif, moderat, agresif", "Investasi"),
     ("Pelajaran hidup hemat bagi pensiunan Pemasok", "Keuangan Pribadi"),  # "emas" di dalam kata lain
 ])
 def test_topic_tag_follows_subject(topic, tag):

@@ -11,7 +11,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from .config import get_settings
 
 # utm_source per kanal. TikTok dan Instagram tidak ada di sini: link di caption tidak bisa diklik.
-SOURCE = {"x_thread": "x", "threads": "threads", "facebook": "facebook", "youtube": "youtube"}
+SOURCE = {"x_thread": "x", "threads": "threads", "threads_pagi": "threads", "threads_siang": "threads",
+          "facebook": "facebook", "youtube": "youtube"}
 TRAILING = ".,;:!?)]}'\""
 
 

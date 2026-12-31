@@ -10,6 +10,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from . import metrics, pipeline
 from .config import get_settings
+from .content.generator import THREADS_EXTRA
 from .db import DB
 from .leads import comments, hunter, search
 from .notify import telegram
@@ -78,6 +79,11 @@ def main() -> None:
                   CronTrigger(hour=ah, minute=am), id="publish_article", misfire_grace_time=3600, coalesce=True)
     sched.add_job(_safe(db, "publish", _publish, db, pipeline.SOCIAL_CHANNELS),
                   CronTrigger(hour=ph, minute=pm), id="publish", misfire_grace_time=3600, coalesce=True)
+    if s.threads_extra_posts:
+        for ch in THREADS_EXTRA:
+            hh, mm = map(int, pipeline.publish_time(ch).split(":"))
+            sched.add_job(_safe(db, f"publish_{ch}", _publish, db, frozenset({ch})), CronTrigger(hour=hh, minute=mm),
+                          id=f"publish_{ch}", misfire_grace_time=3600, coalesce=True)
     sched.add_job(_safe(db, "mentions", hunter.scan_mentions, db), "interval", minutes=15, id="mentions",
                   coalesce=True, max_instances=1)
     sched.add_job(_safe(db, "comments", comments.scan_comments, db), "interval", minutes=15, id="comments",
@@ -92,7 +98,8 @@ def main() -> None:
     sched.add_job(_safe(db, "telegram", telegram.poll, db, handlers), "interval", seconds=10, id="telegram",
                   coalesce=True, max_instances=1)
 
-    log.info("scheduler mulai: generate %s, artikel %s, sosmed %s WIB", s.content_generate_at,
-             s.article_publish_at, s.content_publish_at)
+    log.info("scheduler mulai: generate %s, artikel %s, sosmed %s, Threads tambahan %s WIB", s.content_generate_at,
+             s.article_publish_at, s.content_publish_at,
+             f"{s.threads_morning_at} dan {s.threads_noon_at}" if s.threads_extra_posts else "mati")
     telegram.send("🟢 Mesin pemasaran Rutinvestasi aktif.")
     sched.start()

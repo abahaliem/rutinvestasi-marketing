@@ -18,6 +18,8 @@ Mesin pemasaran otomatis Rutinvestasi. Berjalan terus di server dan setiap hari:
    janji untung, panjang post X, dan disclaimer. Konten yang gagal tidak terbit dan dikirim ke Telegram.
 3. **07:00 WIB:** artikel yang lolos terbit ke website (pembaca blog paling aktif pagi hari kerja).
    **19:00 WIB:** konten sosmed yang lolos terbit ke X, TikTok, Threads, Instagram, Facebook, dan YouTube.
+   **07:30 dan 12:00 WIB:** dua postingan pendek tambahan di Threads (`THREADS_EXTRA_POSTS`). Pagi topik
+   dasar, siang berita hangat bila ada yang cocok.
 4. **Setiap 15 menit:** membaca mention @akun X dan komentar di postingan kita di Threads, Instagram,
    Facebook, dan YouTube, lalu membalas otomatis dengan bahasa natural seperti admin manusia.
    Spam dilewati; keluhan akun/pembayaran atau hal sensitif diteruskan ke Telegram dan menu Lead

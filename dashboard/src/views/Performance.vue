@@ -16,7 +16,7 @@ const interactions = (c: { likes: number | null; comments: number | null; shares
 
 const channels = computed(() =>
   Object.entries(data.value?.channels ?? {}).map(([ch, c]) => ({ ch: ch as Channel, ...c! })))
-const measuredDays = computed(() => data.value?.topics.length ?? 0)
+const measuredDays = computed(() => new Set(data.value?.topics.map((t) => t.day)).size)
 
 const posts = usePaged(() => data.value?.posts ?? [], 20)
 const { page: postPage, shown: shownPosts } = posts
@@ -126,7 +126,7 @@ onUnmounted(() => clearInterval(timer))
           <table>
             <thead><tr><th>Tanggal</th><th>Topik</th><th class="num">Skor</th><th class="num">Tayangan</th><th class="num">Interaksi</th></tr></thead>
             <tbody>
-              <tr v-for="t in data.topics" :key="t.day">
+              <tr v-for="t in data.topics" :key="t.day + t.topic">
                 <td class="nowrap">{{ fmtDay(t.day) }}</td>
                 <td>{{ t.topic }}<div class="muted small hook">{{ t.hooks.x_thread || t.hooks.threads || Object.values(t.hooks)[0] }}</div></td>
                 <td class="num"><strong>{{ t.score.toLocaleString('id-ID') }}</strong></td>

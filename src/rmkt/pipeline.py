@@ -7,7 +7,8 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .config import get_settings
-from .content.generator import CHANNEL_PLATFORM, VIDEO_CHANNELS, generate_daily, threads_topic, video_caption
+from .content.generator import (CHANNEL_PLATFORM, THREADS_CHANNELS, THREADS_EXTRA, VIDEO_CHANNELS, generate_daily,
+                                generate_threads_extra, threads_topic, video_caption)
 from .content.image import ensure_image, image_path, load_brief, public_url, render_image, save_brief
 from .db import DB
 from .notify import telegram
@@ -23,19 +24,34 @@ from .video.render import render_video
 log = logging.getLogger(__name__)
 
 CHANNEL_LABEL = {
-    "article": "Artikel", "x_thread": "Thread X", "tiktok": "Video TikTok", "threads": "Thread Threads",
+    "article": "Artikel", "x_thread": "Thread X", "tiktok": "Video TikTok", "threads": "Threads malam",
+    "threads_pagi": "Threads pagi", "threads_siang": "Threads siang",
     "instagram": "Reels Instagram", "facebook": "Post Facebook", "youtube": "YouTube Shorts",
 }
 
 
 ARTICLE_CHANNELS = frozenset({"article"})
-SOCIAL_CHANNELS = frozenset(CHANNEL_LABEL) - ARTICLE_CHANNELS
+SOCIAL_CHANNELS = frozenset(CHANNEL_LABEL) - ARTICLE_CHANNELS - set(THREADS_EXTRA)
 
 
 def publish_time(channel: str) -> str:
-    """Jam terbit otomatis (WIB): artikel pagi, sosmed malam."""
+    """Jam terbit otomatis (WIB): artikel pagi, sosmed malam, Threads juga pagi dan siang."""
     s = get_settings()
-    return s.article_publish_at if channel in ARTICLE_CHANNELS else s.content_publish_at
+    special = {"article": s.article_publish_at, "threads_pagi": s.threads_morning_at,
+               "threads_siang": s.threads_noon_at}
+    return special.get(channel, s.content_publish_at)
+
+
+def threads_slots(db: DB, day: date, now: datetime) -> list[str]:
+    """Postingan Threads tambahan yang masih perlu dibuat: Threads login, jamnya belum lewat, belum terbit."""
+    if not get_settings().threads_extra_posts or not db.load_token("threads"):
+        return []
+    done = {r["channel"] for r in db.content_for_day(day.isoformat(), "published")}
+
+    def upcoming(ch: str) -> bool:
+        hh, mm = map(int, publish_time(ch).split(":"))
+        return (day.isoformat(), hh, mm) > (now.date().isoformat(), now.hour, now.minute)
+    return [ch for ch in THREADS_EXTRA if ch not in done and upcoming(ch)]
 
 
 def today() -> date:
@@ -49,6 +65,13 @@ def video_path(day: str) -> Path:
 def run_generate(db: DB, day: date | None = None) -> None:
     day = day or today()
     ids = generate_daily(db, day)
+    slots = threads_slots(db, day, datetime.now(get_settings().tz))
+    if slots:
+        try:
+            ids += generate_threads_extra(db, day, slots)
+        except Exception as e:  # tambahan saja: konten utama hari ini tetap jalan
+            log.exception("postingan Threads tambahan gagal dibuat")
+            telegram.send(f"⚠️ Postingan Threads tambahan {day.isoformat()} gagal dibuat: {str(e)[:200]}")
     rows = [db.content(i) for i in ids]
 
     for r in rows:
@@ -81,7 +104,8 @@ def run_generate(db: DB, day: date | None = None) -> None:
                           buttons=[("✅ Setujui", f"content:ok:{r['id']}"), ("🗑 Buang", f"content:no:{r['id']}")])
     if s.content_auto_publish:
         telegram.send(f"✅ Konten {day.isoformat()} siap. Terbit otomatis: artikel {s.article_publish_at}, "
-                      f"sosmed {s.content_publish_at} WIB.\n"
+                      f"sosmed {s.content_publish_at} WIB"
+                      + (f", Threads juga {' dan '.join(publish_time(c) for c in slots)}" if slots else "") + ".\n"
                       f"Topik: {rows[0]['topic']}")
 
 
@@ -89,7 +113,7 @@ def _preview(row) -> str:
     p = json.loads(row["payload"])
     if row["channel"] == "article":
         return f"{p['title']}\n{p['meta_description']}"
-    if row["channel"] in ("x_thread", "threads"):
+    if row["channel"] == "x_thread" or row["channel"] in THREADS_CHANNELS:
         return "\n\n".join(p["posts"][:3]) + ("\n…" if len(p["posts"]) > 3 else "")
     if row["channel"] == "tiktok":
         return p["hook"] + "\n" + p["caption"]
@@ -109,9 +133,10 @@ def publish_one(db: DB, row) -> str:
         return ids[0]
     if ch == "tiktok":
         return TikTokClient(db).publish_video(ensure_video(db, day), video_caption(payload))
-    if ch == "threads":
+    if ch in THREADS_CHANNELS:
         # Threads hanya menerima gambar lewat URL publik (dashboard harus https).
-        img = _image_or_none(db, day)
+        # Postingan pendek tambahan tanpa gambar: gambar harian milik topik utama.
+        img = _image_or_none(db, day) if ch == "threads" else None
         image_url = public_url(db, day) if img else None
         posts = tag_posts(payload["posts"], ch, day, limit=ThreadsClient.LIMIT)
         return ThreadsClient(db).post_thread(posts, image_url=image_url,

@@ -164,9 +164,9 @@ def scan_comments(db: DB) -> None:
     with db.conn() as conn:
         rows = list(conn.execute(
             "SELECT * FROM content WHERE status='published' AND external_id IS NOT NULL AND day>=? "
-            "AND channel IN ('threads','instagram','facebook','youtube') ORDER BY day DESC", (since,)))
+            "AND channel IN ('threads','threads_pagi','threads_siang','instagram','facebook','youtube') ORDER BY day DESC", (since,)))
     for row in rows:
-        platform, fetch, _, limit = SOURCES[row["channel"]]
+        platform, fetch, _, limit = SOURCES[row["channel"].split("_")[0]]  # threads_pagi -> threads
         if not db.load_token(platform):
             continue
         try:

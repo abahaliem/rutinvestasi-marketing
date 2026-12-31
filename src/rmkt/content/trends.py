@@ -82,7 +82,8 @@ pemula. Utamakan kandidat dengan pencarian tertinggi yang memang berkaitan denga
 harga, investasi, tokoh atau perusahaan keuangan.
 
 Jangan memilih topik yang hanya bisa dikaitkan ke uang secara dipaksakan (olahraga, gosip,
-politik, bencana, atau kriminal tanpa sisi keuangan yang jelas). Jangan memilih topik yang
+politik, bencana, atau kriminal tanpa sisi keuangan yang jelas). Jangan memilih topik tentang
+pejabat, partai, atau pemilu, walaupun menyangkut uang (mis. harta kekayaan pejabat). Jangan memilih topik yang
 membutuhkan ajakan membeli/menjual efek tertentu. Jangan memilih topik yang sudah dipakai.
 
 Tulis `topic` sebagai sudut edukasi, bukan judul berita. Contoh: "Pelajaran investasi jangka
