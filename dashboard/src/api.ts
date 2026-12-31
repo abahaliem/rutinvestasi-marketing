@@ -52,6 +52,7 @@ export const api = {
 }
 
 // ---------- tipe data ----------
+export interface Page<T> { items: T[]; total: number; page: number; per_page: number }
 export type Channel = 'article' | 'x_thread' | 'tiktok' | 'threads' | 'instagram' | 'facebook' | 'youtube'
 export type Platform = 'x' | 'tiktok' | 'threads' | 'instagram' | 'facebook' | 'youtube' | 'bluesky'
 export const VIDEO_CHANNELS: Channel[] = ['tiktok', 'instagram', 'facebook', 'youtube']

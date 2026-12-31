@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, CHANNEL_LABEL, errText, fmtDay, fmtTime, notify, type Channel, type Job, type Performance } from '../api'
+import Pagination from '../components/Pagination.vue'
+import { usePaged } from '../paged'
 
 const data = ref<Performance | null>(null)
 const days = ref(30)
@@ -15,6 +17,15 @@ const interactions = (c: { likes: number | null; comments: number | null; shares
 const channels = computed(() =>
   Object.entries(data.value?.channels ?? {}).map(([ch, c]) => ({ ch: ch as Channel, ...c! })))
 const measuredDays = computed(() => data.value?.topics.length ?? 0)
+
+const posts = usePaged(() => data.value?.posts ?? [], 20)
+const { page: postPage, shown: shownPosts } = posts
+const postList = ref<HTMLElement | null>(null)
+async function goTo(n: number) {
+  posts.go(n)
+  await nextTick()
+  postList.value?.scrollIntoView({ block: 'start' })
+}
 
 async function load() {
   try {
@@ -48,7 +59,7 @@ function poll() {
   }, 2000)
 }
 
-watch(days, load)
+watch(days, () => { posts.go(1); load() })
 onMounted(load)
 onUnmounted(() => clearInterval(timer))
 </script>
@@ -128,7 +139,7 @@ onUnmounted(() => clearInterval(timer))
         </div>
       </section>
 
-      <section class="card stack">
+      <section ref="postList" class="card stack">
         <h2>Per postingan</h2>
         <div class="table-wrap">
           <table>
@@ -137,7 +148,7 @@ onUnmounted(() => clearInterval(timer))
                 <th class="num">Komentar</th><th class="num">Bagikan</th><th class="num">Simpan</th><th>Diperbarui</th></tr>
             </thead>
             <tbody>
-              <tr v-for="p in data.posts" :key="p.id">
+              <tr v-for="p in shownPosts" :key="p.id">
                 <td class="nowrap">{{ fmtDay(p.day) }}</td>
                 <td class="nowrap">{{ CHANNEL_LABEL[p.channel] }}</td>
                 <td>{{ p.topic }}</td>
@@ -157,6 +168,7 @@ onUnmounted(() => clearInterval(timer))
             </tbody>
           </table>
         </div>
+        <Pagination :page="postPage" :per-page="posts.perPage" :total="data.posts.length" label="postingan" @change="goTo" />
       </section>
     </template>
   </div>

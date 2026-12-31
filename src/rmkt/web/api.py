@@ -142,6 +142,17 @@ def create_app(db: DB | None = None) -> FastAPI:
                           if meta else None)
         return d
 
+    def paginate(table: str, where: str, args: list, order: str, page: int, per_page: int,
+                 to_dict: Callable[[Any], dict]) -> dict:
+        """Satu halaman daftar. Halaman di luar batas dibulatkan ke halaman terdekat yang ada."""
+        per_page = max(1, min(per_page, 100))
+        with db.conn() as c:
+            total = c.execute(f"SELECT COUNT(*) n FROM {table}{where}", args).fetchone()["n"]
+            page = max(1, min(page, -(-total // per_page)))
+            rows = c.execute(f"SELECT * FROM {table}{where} ORDER BY {order} LIMIT ? OFFSET ?",
+                             [*args, per_page, (page - 1) * per_page])
+            return {"items": [to_dict(r) for r in rows], "total": total, "page": page, "per_page": per_page}
+
     def get_content(content_id: int):
         r = db.content(content_id)
         if r is None:
@@ -206,17 +217,17 @@ def create_app(db: DB | None = None) -> FastAPI:
 
     # ---------------- konten ----------------
     @app.get("/api/content", dependencies=auth)
-    def list_content(days: int = 30, status: str | None = None, channel: str | None = None):
+    def list_content(days: int = 30, status: str | None = None, channel: str | None = None,
+                     page: int = 1, per_page: int = 20):
         since = (pipeline.today() - timedelta(days=max(1, min(days, 365)))).isoformat()
-        q, args = "SELECT * FROM content WHERE day>=?", [since]
+        where, args = " WHERE day>=?", [since]
         if status:
-            q += " AND status=?"
+            where += " AND status=?"
             args.append(status)
         if channel:
-            q += " AND channel=?"
+            where += " AND channel=?"
             args.append(channel)
-        with db.conn() as c:
-            return [row_dict(r) for r in c.execute(q + " ORDER BY day DESC, id", args)]
+        return paginate("content", where, args, "day DESC, id", page, per_page, row_dict)
 
     @app.get("/api/content/{content_id}", dependencies=auth)
     def content_detail(content_id: int):
@@ -293,15 +304,9 @@ def create_app(db: DB | None = None) -> FastAPI:
 
     # ---------------- lead ----------------
     @app.get("/api/leads", dependencies=auth)
-    def list_leads(status: str | None = "pending", limit: int = 100):
-        q, args = "SELECT * FROM leads", []
-        if status:
-            q += " WHERE status=?"
-            args.append(status)
-        q += " ORDER BY id DESC LIMIT ?"
-        args.append(max(1, min(limit, 500)))
-        with db.conn() as c:
-            return [dict(r) for r in c.execute(q, args)]
+    def list_leads(status: str | None = "pending", page: int = 1, per_page: int = 20):
+        where, args = (" WHERE status=?", [status]) if status else ("", [])
+        return paginate("leads", where, args, "id DESC", page, per_page, dict)
 
     @app.put("/api/leads/{lead_id}", dependencies=auth)
     def edit_lead(lead_id: int, body: LeadEdit):
