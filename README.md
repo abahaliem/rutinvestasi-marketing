@@ -246,6 +246,21 @@ Untuk alternatif Caddy lihat `deploy/Caddyfile.example`.
 Pengembangan lokal: jalankan `rmkt dashboard`, lalu `npm run dev` di folder `dashboard/`
 (Vite mem-proxy `/api` ke port 8081).
 
+## Coba ulang dan cadangan
+
+- Bila pembuatan konten gagal (mis. AI sedang mati), dicoba lagi 20, 45, dan 75 menit kemudian selama
+  masih sebelum jam terbit artikel. Telegram hanya dikabari bila percobaan terakhir juga gagal.
+- Tiap 03:00 WIB database dan kunci Bluesky dicadangkan ke `data/backups/YYYY-MM-DD/` (7 cadangan terakhir).
+  Cadangan ada di server yang sama, jadi tidak melindungi dari kerusakan disk.
+
+Memulihkan database (ganti tanggalnya):
+
+```bash
+sudo systemctl stop rmkt rmkt-dashboard
+sudo -u rmkt cp /opt/rutinvestasi-marketing/data/backups/2026-12-31/rmkt.db /opt/rutinvestasi-marketing/data/rmkt.db
+sudo systemctl start rmkt rmkt-dashboard
+```
+
 ## Perintah
 
 | Perintah | Fungsi |

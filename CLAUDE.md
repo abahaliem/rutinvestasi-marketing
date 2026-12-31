@@ -26,6 +26,9 @@ server; lihat README.md.
   terkait bila ada), minimal 1 link `seo.OFFICIAL_SOURCES` (link luar lain ditolak, kecuali URL
   berita di payload `source_urls` artikel hari tren, yang wajib ditautkan minimal 1), anchor
   deskriptif, dan "nggak/gak" maks 5 kali (boleh, tapi dibatasi). Slug mengikuti validasi endpoint web.
+- Kekurangan SEO kecil (`seo.is_minor`: 700-1300 kata, paragraf sampai 90 kata, letak kata kunci di
+  paragraf pertama/H2) memicu satu tulis ulang tetapi tidak menahan artikel. Pelanggaran lain tetap
+  diblokir; jangan memasukkan aturan keuangan atau link ke `is_minor`.
 - Gaya natural seperti orang ngobrol, berangkat dari keresahan pembaca (curhat), tanpa klise AI.
   Curhat ditulis sebagai keresahan umum; akun resmi tidak boleh mengarang testimoni atau kisah
   pribadi "aku pakai Rutinvestasi". Tahap awal murni edukasi: konten harian tidak boleh mengklaim
@@ -36,6 +39,7 @@ server; lihat README.md.
 - Topik harian selang-seling (`generator.is_trend_day`): satu hari dari kalender `topics.py`, hari
   berikutnya dari yang ramai dicari (`src/rmkt/content/trends.py`: RSS resmi Google Trends Indonesia +
   berita pasar), dipilih model filter hanya bila ada sudut edukasi keuangan yang jujur.
+  Dugaan pelanggaran emiten/perusahaan/orang tertentu tidak diangkat (`trends.is_company_case`).
   Fakta peristiwa hanya dari berita kandidat itu. Tidak cocok atau gagal: kalender `topics.py`.
 - Threads (`generator.threads_brief`): dua hari postingan tunggal, dua hari thread, pembuka bergilir.
   Gaya (`check_threads_style`) hanya memicu tulis ulang, tidak memblokir. Topik (`threads_topic`)
@@ -86,6 +90,8 @@ server; lihat README.md.
 
 - `.env`, `data/` (berisi token OAuth), dan `output/` tidak pernah di-commit.
 - Token dan API key tidak boleh masuk log.
+- `src/rmkt/backup.py` mencadangkan database dan kunci Bluesky tiap 03:00 ke `data/backups/` (7 hari).
+  Isinya memuat token OAuth: jangan disalin ke luar server tanpa enkripsi.
 - Pengaturan AI dari dashboard (`config.ai_settings`) disimpan di `data/rmkt.db` dan menimpa `.env`.
   API key bersifat tulis-saja: API hanya mengembalikan status dan 4 karakter terakhir, dan pesan
   error tes koneksi disensor.

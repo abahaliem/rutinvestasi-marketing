@@ -30,7 +30,7 @@ class Article(BaseModel):
     slug: str = Field(description="slug-huruf-kecil-pakai-strip, maks 120 karakter, memuat kata kunci utama")
     meta_description: str = Field(description="Meta description 140-160 karakter, memuat kata kunci utama")
     keywords: list[str] = Field(description="3-6 kata kunci SEO bahasa Indonesia, yang pertama kata kunci utama")
-    markdown: str = Field(description="Isi artikel Markdown 900-1300 kata, pakai H2/H3, tanpa H1, "
+    markdown: str = Field(description="Isi artikel Markdown 900-1100 kata, pakai H2/H3, tanpa H1, "
                                       "dengan bagian FAQ dan 1-3 link internal")
 
 
@@ -114,7 +114,10 @@ Aturan wajib (konten yang melanggar akan ditolak sistem):
 - Pakai istilah "nilai aset", jangan "net worth".
 - Ini edukasi, bukan nasihat investasi. Jangan menyebut kode saham atau produk tertentu sebagai
   sesuatu yang perlu dibeli/dijual. Jangan menjanjikan keuntungan. Jangan memakai kata "pasti untung",
-  "dijamin", "auto cuan", "tanpa risiko", "target harga".
+  "dijamin", "auto cuan", "tanpa risiko", "bebas risiko", "anti rugi", "target harga", juga dalam kalimat
+  yang menyangkalnya.
+- Jangan membahas dugaan pelanggaran perusahaan, emiten, atau orang tertentu, dan jangan menyebut namanya
+  dalam konteks itu. Jelaskan pelajarannya secara umum.
 - Angka dan fakta pasar hanya dari berita yang diberikan, dan sebutkan sumbernya. Jika tidak yakin,
   jangan tulis angkanya.
 - Sebut Rutinvestasi paling banyak satu kali per format, secara wajar (misalnya sebagai cara mencatat),
@@ -364,6 +367,11 @@ def check_pack(pack: BaseModel, channels: tuple[str, ...] | list[str] = CHANNELS
     return issues
 
 
+def blocking_issues(issues: list[str]) -> list[str]:
+    """Masalah yang menahan penerbitan. Kekurangan SEO kecil hanya dicatat."""
+    return [i for i in issues if not seo.is_minor(i)]
+
+
 # Kanal -> field ContentPack. Masalah teks gambar ditempel ke kanal artikel dengan awalan "gambar: ".
 IMAGE_ISSUE = "gambar: "
 
@@ -383,9 +391,39 @@ def repair_model(fields: list[str]) -> type[BaseModel]:
                                          for f in fields})
 
 
+def repair_hints(issues: Iterable[str]) -> str:
+    hints = {h for i in issues if (h := seo.words_hint(i))}
+    if any("ajakan/janji investasi" in i for i in issues):
+        hints.add("Frasa yang ditandai tidak boleh muncul sama sekali, juga dalam kalimat yang menyangkal "
+                  "(mis. tulis \"tetap ada risikonya\").")
+    return "\n".join(f"- {h}" for h in sorted(hints))
+
+
+def _merge_better(old: BaseModel, old_issues: dict[str, list[str]], fix: BaseModel, fields: list[str],
+                  check) -> tuple[BaseModel, dict[str, list[str]]]:
+    """Ambil tiap bagian hasil tulis ulang, kecuali yang justru lebih bermasalah dari versi lama."""
+    def score(issues: dict[str, list[str]], field: str) -> tuple[int, int]:
+        ch = "article" if field == "image" else field
+        items = [i for i in issues.get(ch, [])
+                 if ch != "article" or i.startswith(IMAGE_ISSUE) == (field == "image")]
+        return len(blocking_issues(items)), len(items)
+
+    new = old.model_copy(update={f: getattr(fix, f) for f in fields})
+    new_issues = check(new)
+    worse = [f for f in fields if score(new_issues, f) > score(old_issues, f)]
+    if worse:
+        log.warning("hasil tulis ulang %s lebih buruk; pakai versi sebelumnya", worse)
+        new = new.model_copy(update={f: getattr(old, f) for f in worse})
+        new_issues = check(new)
+    return new, new_issues
+
+
 def repair_prompt(prompt: str, pack: BaseModel, fields: list[str], issues: dict[str, list[str]]) -> str:
     old = json.dumps(pack.model_dump(include=set(fields)), ensure_ascii=False, indent=1)
     reasons = "\n".join(f"- [{k}] {i}" for k, v in issues.items() for i in v)
+    hints = repair_hints([i for v in issues.values() for i in v])
+    if hints:
+        reasons += f"\n\nCara memperbaiki:\n{hints}"
     return (f"{prompt}\n\nBagian berikut dari versi sebelumnya ditolak pemeriksa otomatis:\n{old}\n\n"
             f"Alasan:\n{reasons}\n\nTulis ulang HANYA bagian {', '.join(fields)} dengan topik dan gaya yang sama, "
             "dan perbaiki semua poin itu.")
@@ -471,7 +509,7 @@ def pick_daily_topic(db: DB, day: date, market: list[news.NewsItem]) -> tuple[st
     return pillar, topic, news.as_prompt(market), []
 
 
-def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
+def generate_daily(db: DB, day: date, *, max_attempts: int = 3) -> list[int]:
     """Buat paket konten hari `day` dan simpan per kanal. Mengembalikan id baris content."""
     pillar, topic, headlines, source_urls = pick_daily_topic(db, day, news.fetch_news())
     from ..metrics import prompt_insight  # impor di sini: metrics mengimpor klien semua platform
@@ -487,10 +525,15 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
         return check_threads_style(pack.threads, short=is_short_threads_day(day)) if "threads" in channels else []
 
     pack = llm.generate(_system(), prompt, model, effort="high", max_tokens=32000)
-    issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs,
-                        source_urls=source_urls)
+
+    def check(p: BaseModel) -> dict[str, list[str]]:
+        return check_pack(p, channels, used_keywords=used_keywords, blog_slugs=blog_slugs, source_urls=source_urls)
+
+    issues = check(pack)
     for attempt in range(2, max_attempts + 1):
         todo = {**issues, "threads": issues.get("threads", []) + style_issues()}
+        if attempt > 2:  # hemat token: kesempatan berikutnya hanya untuk yang masih tertahan
+            todo = {ch: b for ch, items in issues.items() if (b := blocking_issues(items))}
         if not any(todo.values()):
             break
         # Hemat token: hanya bagian yang gagal yang dibuat ulang, bukan seluruh paket.
@@ -500,13 +543,9 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
             fix = llm.generate(_system(), repair_prompt(prompt, pack, fields, todo), repair_model(fields),
                                effort="high", max_tokens=32000)
         except Exception:
-            if any(issues.values()):
-                raise
-            log.exception("tulis ulang gaya Threads gagal; pakai versi pertama")
-            break
-        pack = pack.model_copy(update={f: getattr(fix, f) for f in fields})
-        issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs,
-                            source_urls=source_urls)
+            log.exception("tulis ulang gagal; pakai versi sebelumnya")
+            continue
+        pack, issues = _merge_better(pack, issues, fix, fields, check)
 
     if style_issues():
         log.warning("gaya Threads belum ideal, tetap dipakai: %s", style_issues())
@@ -515,7 +554,7 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
     payloads = {ch: p for ch, p in payloads_with_sources(pack, source_urls).items() if ch in channels}
     for channel, payload in payloads.items():
         ch_issues = issues.get(channel, [])
-        if ch_issues:
+        if blocking_issues(ch_issues):
             status = "blocked"
         else:
             status = "approved" if s.content_auto_publish else "draft"

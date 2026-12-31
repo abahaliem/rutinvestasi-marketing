@@ -8,7 +8,7 @@ import time
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from . import metrics, pipeline
+from . import backup, metrics, pipeline
 from .config import get_settings
 from .content.generator import THREADS_EXTRA
 from .db import DB
@@ -70,11 +70,16 @@ def main() -> None:
     db = DB(s.db_path)
     sched = BlockingScheduler(timezone=s.tz)
 
-    gh, gm = map(int, s.content_generate_at.split(":"))
     ph, pm = map(int, s.content_publish_at.split(":"))
     ah, am = map(int, s.article_publish_at.split(":"))
-    sched.add_job(_safe(db, "generate", pipeline.run_generate, db), CronTrigger(hour=gh, minute=gm), id="generate",
-                  misfire_grace_time=3600, coalesce=True)
+    attempts = pipeline.generate_attempts(s.content_generate_at, s.article_publish_at)
+    for n, at in enumerate(attempts, 1):
+        gh, gm = map(int, at.split(":"))
+        sched.add_job(_safe(db, "generate", pipeline.ensure_generated, db, n == len(attempts)),
+                      CronTrigger(hour=gh, minute=gm), id="generate" if n == 1 else f"generate_{n}",
+                      misfire_grace_time=3600, coalesce=True)
+    sched.add_job(_safe(db, "backup", backup.run), CronTrigger(hour=3, minute=0), id="backup",
+                  misfire_grace_time=6 * 3600, coalesce=True)
     sched.add_job(_safe(db, "publish_article", _publish, db, pipeline.ARTICLE_CHANNELS),
                   CronTrigger(hour=ah, minute=am), id="publish_article", misfire_grace_time=3600, coalesce=True)
     sched.add_job(_safe(db, "publish", _publish, db, pipeline.SOCIAL_CHANNELS),

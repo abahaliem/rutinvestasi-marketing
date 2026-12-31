@@ -84,11 +84,22 @@ harga, investasi, tokoh atau perusahaan keuangan.
 Jangan memilih topik yang hanya bisa dikaitkan ke uang secara dipaksakan (olahraga, gosip,
 politik, bencana, atau kriminal tanpa sisi keuangan yang jelas). Jangan memilih topik tentang
 pejabat, partai, atau pemilu, walaupun menyangkut uang (mis. harta kekayaan pejabat). Jangan memilih topik yang
-membutuhkan ajakan membeli/menjual efek tertentu. Jangan memilih topik yang sudah dipakai.
+membutuhkan ajakan membeli/menjual efek tertentu, atau yang beritanya tentang dugaan pelanggaran
+perusahaan, emiten, atau orang tertentu (mis. manipulasi harga saham suatu emiten). Jangan memilih topik yang sudah dipakai.
 
 Tulis `topic` sebagai sudut edukasi, bukan judul berita. Contoh: "Pelajaran investasi jangka
 panjang dari Warren Buffett", bukan "Warren Buffett meninggal". Bila tidak ada yang cocok,
 jawab candidate 0."""
+
+
+# Pengaman bila model tetap memilih kasus emiten: kode saham + kata kasus. Singkatan umum bukan kode saham.
+_TICKER = re.compile(r"\b(?!(?:IHSG|BUMN|BUMD|KSEI|KPEI|UMKM|APBN|CNBC|QRIS)\b)[A-Z]{4}\b")
+_CASE = re.compile(r"\b(?:kasus|dugaan|diduga|manipulasi|korupsi|penipuan|penggelapan|tersangka|goreng\w*|fraud)\b",
+                   re.IGNORECASE)
+
+
+def is_company_case(text: str) -> bool:
+    return bool(_TICKER.search(text) and _CASE.search(text))
 
 
 def _candidates(trends: list[Trend], market: list[NewsItem]) -> list[tuple[str, list[NewsItem]]]:
@@ -124,6 +135,9 @@ def choose_topic(trends: list[Trend], market: list[NewsItem], used: set[str]) ->
     if _norm(topic) in {_norm(u) for u in used}:
         return None
     label, items = cands[choice.candidate - 1]
+    if is_company_case(" ".join([topic, label, *(n.title for n in items[:5])])):
+        log.info("topik tren dilewati, kasus emiten tertentu: %s", topic)
+        return None
     items = [n for n in items[:5] if n.link.startswith("http")]
     if not items:
         return None  # tanpa berita yang bisa ditautkan, fakta tidak bisa dicek pembaca

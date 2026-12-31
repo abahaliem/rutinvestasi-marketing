@@ -91,7 +91,7 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
 
     <div v-if="item && draft" class="body">
       <div v-if="item.issues.length" class="issues" role="alert">
-        <strong>Ditahan pemeriksa otomatis:</strong>
+        <strong>{{ item.status === 'blocked' ? 'Ditahan pemeriksa otomatis:' : 'Catatan pemeriksa otomatis:' }}</strong>
         <ul><li v-for="i in item.issues" :key="i">{{ i }}</li></ul>
       </div>
       <p v-if="item.error" class="issues">Error terakhir: {{ item.error }}</p>
@@ -180,8 +180,8 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
       <button class="btn danger" :disabled="busy" @click="reject">Buang</button>
       <span class="spacer" />
       <button class="btn" :disabled="busy || !dirty" @click="save">Simpan</button>
-      <button v-if="item.status !== 'approved'" class="btn" :disabled="busy || !!dirty || item.issues.length > 0" @click="approve">Setujui</button>
-      <button class="btn primary" :disabled="busy || !!dirty || item.issues.length > 0" @click="publishNow">Terbitkan sekarang</button>
+      <button v-if="item.status !== 'approved'" class="btn" :disabled="busy || !!dirty || item.status === 'blocked'" @click="approve">Setujui</button>
+      <button class="btn primary" :disabled="busy || !!dirty || item.status === 'blocked'" @click="publishNow">Terbitkan sekarang</button>
     </div>
   </dialog>
 </template>

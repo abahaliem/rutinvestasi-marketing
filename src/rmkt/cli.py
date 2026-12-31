@@ -35,6 +35,8 @@ def main(argv: list[str] | None = None) -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # jangan log URL bertoken
+    # Job Telegram jalan tiap 10 detik: catatan "job berjalan" memenuhi log. Error tetap tercatat.
+    logging.getLogger("apscheduler.executors").setLevel(logging.WARNING)
     s = get_settings()
     db = DB(s.db_path)
 
