@@ -29,6 +29,16 @@ server; lihat README.md.
 - Kekurangan SEO kecil (`seo.is_minor`: 700-1300 kata, paragraf sampai 90 kata, letak kata kunci di
   paragraf pertama/H2) memicu satu tulis ulang tetapi tidak menahan artikel. Pelanggaran lain tetap
   diblokir; jangan memasukkan aturan keuangan atau link ke `is_minor`.
+- Sebelum menulis ada rencana SEO (`src/rmkt/content/seo_plan.py`, satu panggilan AI kecil, netral penyedia):
+  kata kunci spesifik 2-7 kata yang tidak mirip artikel lain (`seo.similar_keyword`), kerangka H2, contoh
+  hitungan, tabel, dan FAQ. Rencana gagal tidak menghentikan artikel. Kedalaman isi (`seo.depth_issues`) hanya
+  memicu tulis ulang; hitungan Rupiah yang salah (`seo.math_issues`) menahan artikel. Paragraf panjang dipecah
+  oleh kode (`seo.split_long_paragraphs`), tanpa AI. Daftar, tabel, dan sapaan "Anda" juga dirapikan kode.
+- Setelah ditulis, `src/rmkt/content/editor.py` (satu panggilan AI) mengoreksi kalimat keliru di artikel dan
+  Threads/X dengan mengganti kutipan persis; penggantian yang melanggar guardrails dibuang.
+- Panggilan AI `openai_compatible` (produksi: DeepSeek lewat Netra dan 9router) selalu mengirim
+  `reasoning_effort` dan JSON Schema ketat. Jangan dihapus: tanpa tingkat berpikir, DeepSeek sering salah hitung.
+  Opsi yang ditolak server (HTTP 400) dilepas otomatis. Dokumentasi: https://netra.sh/docs/reference.md
 - Gaya natural seperti orang ngobrol, berangkat dari keresahan pembaca (curhat), tanpa klise AI.
   Curhat ditulis sebagai keresahan umum; akun resmi tidak boleh mengarang testimoni atau kisah
   pribadi "aku pakai Rutinvestasi". Tahap awal murni edukasi: konten harian tidak boleh mengklaim

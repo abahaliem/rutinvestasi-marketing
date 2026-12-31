@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from typing import TypeVar
 
 import httpx
@@ -36,13 +37,14 @@ def generate(
     model: str | None = None,
     effort: str = "medium",
     max_tokens: int = 16000,
+    temperature: float = 0.7,  # hanya openai_compatible; diabaikan model yang sedang berpikir
 ) -> T:
     ai = ai_settings()  # nilai dari dashboard menimpa .env, dibaca ulang tiap panggilan
     provider = ai["llm_provider"].lower()
     if provider == "anthropic":
         return _anthropic(system, prompt, output, model or ai["llm_model"], effort, max_tokens, ai)
     if provider in ("openai_compatible", "openai"):
-        return _openai_compatible(system, prompt, output, model or ai["llm_model"], max_tokens, ai)
+        return _openai_compatible(system, prompt, output, model or ai["llm_model"], effort, max_tokens, ai, temperature)
     raise ValueError(f"penyedia AI tidak dikenal: {ai['llm_provider']}")
 
 
@@ -133,8 +135,45 @@ def _openai_usage(usage: dict | None) -> tuple:
     return max(prompt - cached, 0), cached, usage.get("completion_tokens", "?")
 
 
-def _openai_compatible(system: str, prompt: str, output: type[T], model: str, max_tokens: int,
-                       ai: dict[str, str]) -> T:
+ATTEMPTS = 3
+
+
+def strict_schema(output: type[BaseModel]) -> dict:
+    """JSON Schema mode ketat: semua field wajib, tanpa field tambahan, tanpa nilai bawaan."""
+    def walk(node):
+        if isinstance(node, list):
+            return [walk(n) for n in node]
+        if not isinstance(node, dict):
+            return node
+        out = {k: walk(v) for k, v in node.items() if not (k == "default" and "properties" not in node)}
+        if isinstance(node.get("properties"), dict):
+            out["required"] = list(node["properties"])
+            out["additionalProperties"] = False
+        return out
+    return walk(output.model_json_schema())
+
+
+def _drop_unsupported(options: dict, error: str) -> None:
+    """Kurangi opsi yang ditolak server (HTTP 400); opsi yang tidak dikenali penyebabnya dilepas semua."""
+    if re.search(r"response_format|schema", error) and "response_format" in options:
+        if options["response_format"]["type"] == "json_schema":
+            options["response_format"] = {"type": "json_object"}
+        else:
+            del options["response_format"]
+        return
+    named = [k for k in options if k in error or k.split("_")[0] in error]
+    for k in named or list(options):
+        del options[k]
+
+
+def _pause(attempt: int, retry_after: str | None = None) -> None:
+    if attempt < ATTEMPTS:
+        wait = int(retry_after) if (retry_after or "").isdigit() else 3 * 3 ** (attempt - 1)
+        time.sleep(min(wait, 60))
+
+
+def _openai_compatible(system: str, prompt: str, output: type[T], model: str, effort: str, max_tokens: int,
+                       ai: dict[str, str], temperature: float) -> T:
     if not ai["llm_base_url"]:
         raise ValueError("LLM_BASE_URL wajib diisi untuk provider openai_compatible")
     schema = json.dumps(output.model_json_schema(), ensure_ascii=False)
@@ -148,26 +187,48 @@ def _openai_compatible(system: str, prompt: str, output: type[T], model: str, ma
     if ai["llm_api_key"]:
         headers["Authorization"] = f"Bearer {ai['llm_api_key']}"
     url = ai["llm_base_url"].rstrip("/") + "/chat/completions"
+    # Tingkat berpikir selalu dikirim: tanpa itu penyedia boleh memilih sendiri tiap permintaan (dok. Netra),
+    # dan model DeepSeek tanpa berpikir sering salah hitung.
+    options: dict = {"reasoning_effort": effort, "temperature": temperature, "response_format": {
+        "type": "json_schema",
+        "json_schema": {"name": output.__name__, "strict": True, "schema": strict_schema(output)}}}
 
     last_err: Exception | None = None
-    for attempt in range(3):
-        body = {"model": model, "messages": messages, "max_tokens": max_tokens,
-                "response_format": {"type": "json_object"}}
-        r = httpx.post(url, json=body, headers=headers, timeout=300)
-        if r.status_code == 400 and "response_format" in r.text:
-            body.pop("response_format")  # beberapa server tidak mendukung JSON mode
+    attempt = 0
+    while attempt < ATTEMPTS:
+        body = {"model": model, "messages": messages, "max_tokens": max_tokens, **options}
+        try:
             r = httpx.post(url, json=body, headers=headers, timeout=300)
+        except httpx.TransportError as e:
+            last_err = e
+            attempt += 1
+            _pause(attempt)
+            continue
+        if r.status_code == 400 and options:
+            _drop_unsupported(options, r.text)  # tidak dihitung sebagai percobaan; options selalu menyusut
+            continue
+        attempt += 1
         if r.status_code in (429, 500, 502, 503, 504):
             last_err = RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
+            _pause(attempt, r.headers.get("retry-after"))
             continue
         r.raise_for_status()
-        data = _response_json(r.text)
+        try:
+            data = _response_json(r.text)
+            choice = data["choices"][0]
+        except (json.JSONDecodeError, KeyError, IndexError) as e:
+            last_err = e
+            continue
         inp, cached, out = _openai_usage(data.get("usage"))
         log.info("llm openai_compatible model=%s in=%s cache_read=%s out=%s", model, inp, cached, out)
-        choice = data["choices"][0]
         text = choice["message"].get("content") or ""
         if choice.get("finish_reason") == "length":
-            raise RuntimeError("keluaran terpotong max_tokens")
+            last_err = RuntimeError("keluaran terpotong max_tokens")
+            max_tokens *= 2  # token berpikir ikut memakai jatah ini
+            continue
+        if not text.strip():  # mode JSON DeepSeek mengosongkan jawaban yang bukan JSON
+            last_err = RuntimeError("jawaban kosong")
+            continue
         try:
             return output.model_validate(_extract_json(text))
         except (json.JSONDecodeError, ValidationError) as e:

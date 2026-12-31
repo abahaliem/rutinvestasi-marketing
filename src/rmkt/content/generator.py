@@ -18,13 +18,13 @@ from pydantic import BaseModel, Field, create_model
 from .. import guardrails, llm
 from ..config import get_settings
 from ..db import DB
-from . import news, seo, topics, trends
+from . import editor, news, seo, seo_plan, topics, trends
 
 log = logging.getLogger(__name__)
 
 
 class Article(BaseModel):
-    focus_keyword: str = Field(description="Satu kata kunci utama 2-4 kata yang dicari orang di Google, "
+    focus_keyword: str = Field(description="Satu kata kunci utama 3-6 kata yang dicari orang di Google, "
                                            "huruf kecil, belum pernah dipakai artikel lain")
     title: str = Field(description="Judul artikel, maks 65 karakter, memuat kata kunci utama persis")
     slug: str = Field(description="slug-huruf-kecil-pakai-strip, maks 120 karakter, memuat kata kunci utama")
@@ -124,7 +124,11 @@ Aturan wajib (konten yang melanggar akan ditolak sistem):
   di bagian akhir.
 
 Format:
-- Artikel: paragraf pembuka berangkat dari keresahan pembaca (tanpa subjudul di atasnya).
+- Artikel: paragraf pembuka (tanpa subjudul di atasnya) menyebut keresahan pembaca dalam satu kalimat pertama,
+  lalu langsung memberi jawaban intinya. Bila ada rencana SEO, ikuti kata kunci, urutan bagian, dan panjangnya.
+- Isi artikel harus konkret: langkah yang bisa langsung dilakukan, rumus, nama menu atau dokumen, minimal satu
+  tabel Markdown, dan satu contoh hitungan ("Contoh: Rp. 500.000 x 12 = Rp. 6.000.000"). Periksa lagi hasil
+  hitungannya. Daftar ditulis satu butir per baris, bukan ditumpuk dalam satu paragraf. Buang kalimat umum yang bisa ditulis di artikel mana pun. Tiap bagian menambah hal baru.
   Diakhiri paragraf disclaimer persis seperti ini: "{guardrails.DISCLAIMER}"
 - SEO artikel (dicek otomatis):
   - Pilih satu kata kunci utama (focus_keyword) yang benar-benar diketik orang di Google.
@@ -509,6 +513,45 @@ def pick_daily_topic(db: DB, day: date, market: list[news.NewsItem]) -> tuple[st
     return pillar, topic, news.as_prompt(market), []
 
 
+def _tidy(pack: BaseModel) -> BaseModel:
+    """Perbaikan yang tidak butuh AI: sapaan "kamu", daftar, tabel, dan paragraf panjang."""
+    def kamu(value):
+        if isinstance(value, str):
+            return guardrails.use_kamu(value)
+        if isinstance(value, list):
+            return [kamu(v) for v in value]
+        return {k: kamu(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+    data = kamu(pack.model_dump())
+    if data.get("article"):
+        md = seo.split_inline_lists(data["article"]["markdown"])
+        data["article"]["markdown"] = seo.split_long_paragraphs(seo.tidy_markdown(md))
+    return type(pack).model_validate(data)
+
+
+_POST_BREAK = "\n\n<<<>>>\n\n"
+
+
+def _edit(pack: BaseModel, channels: list[str], facts: str, check) -> BaseModel:
+    """Koreksi fakta artikel dan thread dalam satu panggilan AI. Kanal lain meringkas artikel yang sama."""
+    texts = {}
+    if "article" in channels:
+        texts["article"] = pack.article.markdown
+    for f in ("threads", "x_thread"):
+        if f in channels:
+            texts[f] = _POST_BREAK.join(getattr(pack, f))
+
+    def apply(name: str, text: str) -> BaseModel:
+        value = pack.article.model_copy(update={"markdown": text}) if name == "article" else text.split(_POST_BREAK)
+        return pack.model_copy(update={name: value})
+
+    edited = editor.review(texts, facts, lambda name, text: check(apply(name, text)).get(name, []))
+    for name, text in edited.items():
+        if text != texts[name]:
+            pack = apply(name, text)
+    return _tidy(pack)
+
+
 def generate_daily(db: DB, day: date, *, max_attempts: int = 3) -> list[int]:
     """Buat paket konten hari `day` dan simpan per kanal. Mengembalikan id baris content."""
     pillar, topic, headlines, source_urls = pick_daily_topic(db, day, news.fetch_news())
@@ -516,6 +559,9 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 3) -> list[int]:
     insight = prompt_insight(db)
     used_keywords, blog_slugs = seo_history(db, day.isoformat())
     seo_context = seo.prompt_context(get_settings().site_url, used_keywords=used_keywords, blog_slugs=blog_slugs)
+    plan = seo_plan.make_plan(topic, headlines, used_keywords)
+    if plan:
+        seo_context += "\n\n" + seo_plan.brief(plan)
     channels = active_channels(db)
     model = pack_model(channels)
     prompt = build_prompt(pillar, topic, headlines, insight, seo_context, parts=list(model.model_fields),
@@ -524,7 +570,7 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 3) -> list[int]:
     def style_issues() -> list[str]:
         return check_threads_style(pack.threads, short=is_short_threads_day(day)) if "threads" in channels else []
 
-    pack = llm.generate(_system(), prompt, model, effort="high", max_tokens=32000)
+    pack = _tidy(llm.generate(_system(), prompt, model, effort="high", max_tokens=32000))
 
     def check(p: BaseModel) -> dict[str, list[str]]:
         return check_pack(p, channels, used_keywords=used_keywords, blog_slugs=blog_slugs, source_urls=source_urls)
@@ -540,13 +586,15 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 3) -> list[int]:
         fields = failing_fields(todo)
         log.warning("percobaan %s: ulang %s karena %s", attempt, fields, todo)
         try:
-            fix = llm.generate(_system(), repair_prompt(prompt, pack, fields, todo), repair_model(fields),
-                               effort="high", max_tokens=32000)
+            fix = _tidy(llm.generate(_system(), repair_prompt(prompt, pack, fields, todo), repair_model(fields),
+                                     effort="high", max_tokens=32000))
         except Exception:
             log.exception("tulis ulang gagal; pakai versi sebelumnya")
             continue
         pack, issues = _merge_better(pack, issues, fix, fields, check)
 
+    pack = _edit(pack, channels, headlines, check)
+    issues = check(pack)
     if style_issues():
         log.warning("gaya Threads belum ideal, tetap dipakai: %s", style_issues())
     s = get_settings()
@@ -621,22 +669,28 @@ def generate_threads_extra(db: DB, day: date, channels: Iterable[str] = THREADS_
         return []
     picked = _extra_topics(db, day, channels)
     prompt = _extra_prompt(day, picked)
-    ask = lambda text, chs: llm.generate(_system(), text, _extra_model(chs), effort="high",  # noqa: E731
-                                         max_tokens=8000).model_dump()
+    ask = lambda text, chs: _tidy(llm.generate(_system(), text, _extra_model(chs), effort="high",  # noqa: E731
+                                               max_tokens=8000)).model_dump()
     posts = ask(prompt, channels)
 
-    def problems(ch: str) -> list[str]:
-        return check_channel(ch, {"posts": [posts[ch]]}) + check_threads_style([posts[ch]], short=True)
+    def problems(ch: str, text: str) -> list[str]:
+        return check_channel(ch, {"posts": [text]}) + check_threads_style([text], short=True)
 
-    bad = {ch: p for ch in channels if (p := problems(ch))}
-    if bad:
+    for _ in range(2):  # dua kesempatan tulis ulang; versi yang lebih buruk tidak dipakai
+        bad = {ch: p for ch in channels if (p := problems(ch, posts[ch]))}
+        if not bad:
+            break
         log.warning("tulis ulang %s karena %s", list(bad), bad)
         reasons = "\n".join(f"- [{ch}] {i}\n  versi lama: {posts[ch]}" for ch, p in bad.items() for i in p)
         try:
-            posts.update(ask(f"{prompt}\n\nVersi sebelumnya ditolak:\n{reasons}\n\n"
-                             f"Tulis ulang HANYA {', '.join(bad)}.", list(bad)))
+            new = ask(f"{prompt}\n\nVersi sebelumnya ditolak:\n{reasons}\n\nTulis ulang HANYA {', '.join(bad)}.",
+                      list(bad))
         except Exception:
-            log.exception("tulis ulang postingan Threads gagal; pakai versi pertama")
+            log.exception("tulis ulang postingan Threads gagal; pakai versi sebelumnya")
+            continue
+        posts.update({ch: new[ch] for ch in bad if len(problems(ch, new[ch])) <= len(bad[ch])})
+    facts = "\n".join(f for _, f in picked.values() if f)
+    posts = editor.review(posts, facts, problems)
 
     ids = []
     for ch in channels:

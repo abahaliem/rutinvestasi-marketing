@@ -21,6 +21,10 @@ def markdown(*, opening: str | None = None, h2: str | None = None, faq: bool = T
              f"Coba hitung dulu pakai [{anchor}]({link}) supaya ada angka awal.",
              f"Sebelum memilih produk, cek izinnya di situs {source}.",
              paragraphs(body_paragraphs - body_paragraphs // 2)]
+    parts += ["## Contoh catatan sederhana",
+              "Contoh: Rp. 500.000 x 12 = Rp. 6.000.000 dalam setahun.",
+              "| Aset | Nilai |\n| --- | --- |\n| Emas | Rp. 1.000.000 |\n| Deposito | Rp. 5.000.000 |",
+              "## Kapan catatan perlu diperbarui", "Cukup sebulan sekali."]
     if faq:
         parts += ["## Pertanyaan yang sering muncul",
                   "### Apakah harus mencatat setiap hari?", "Cukup seminggu sekali.",
