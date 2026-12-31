@@ -40,7 +40,7 @@ def test_summary_and_list(client):
     s = client.get("/api/summary").json()
     assert len(s["today_content"]) == 1 and s["needs_attention"] == 1
     assert len(s["published_per_day"]) == 14
-    assert client.get("/api/content?status=draft").json()[0]["channel"] == "x_thread"
+    assert client.get("/api/content?status=draft").json()["items"][0]["channel"] == "x_thread"
 
 
 def test_edit_rechecks_guardrails(client):
@@ -63,7 +63,7 @@ def test_lead_edit_blocks_bad_draft_and_skip(client):
     client.db.update_lead(lid, status="pending", draft="halo")
     assert client.put(f"/api/leads/{lid}", json={"draft": "pasti untung bro"}).status_code == 422
     assert client.put(f"/api/leads/{lid}", json={"draft": "Coba catat tiap bulan."}).status_code == 200
-    assert client.get("/api/leads").json()[0]["draft"] == "Coba catat tiap bulan."
+    assert client.get("/api/leads").json()["items"][0]["draft"] == "Coba catat tiap bulan."
     assert client.post(f"/api/leads/{lid}/skip").json()["status"] == "rejected"
 
 
@@ -71,3 +71,63 @@ def test_settings_hide_secrets(client):
     s = client.get("/api/settings").json()
     assert "dashboard_token" not in s and "llm_api_key" not in s
     assert all(TOKEN not in str(v) for v in s.values())
+
+
+# ---------------- pagination ----------------
+
+def _many_content(db, days):
+    from datetime import timedelta
+
+    from rmkt.pipeline import today
+    for i in range(days):
+        day = (today() - timedelta(days=i)).isoformat()
+        db.upsert_content(day, "x_thread", f"topik {i}", {"posts": ["a"]}, "draft", [])
+        db.upsert_content(day, "threads", f"topik {i}", {"posts": ["a"]}, "published", [])
+
+
+def _many_leads(db, n):
+    with db.conn() as c:
+        for i in range(n):
+            c.execute("INSERT INTO leads(platform,source_id,kind,url,author,text,status,created_at,updated_at) "
+                      "VALUES('x',?,'search','','a','t','pending','2026-01-01','2026-01-01')", (str(i),))
+
+
+def test_content_pages_cover_every_row_once(client):
+    _many_content(client.db, 12)
+    pages = [client.get(f"/api/content?per_page=10&page={p}").json() for p in (1, 2, 3)]
+    assert [len(p["items"]) for p in pages] == [10, 10, 4]
+    assert [p["page"] for p in pages] == [1, 2, 3]
+    assert {p["total"] for p in pages} == {24}
+    assert len({r["id"] for p in pages for r in p["items"]}) == 24
+
+
+def test_content_total_follows_filter(client):
+    _many_content(client.db, 12)
+    r = client.get("/api/content?status=draft&channel=x_thread&per_page=5").json()
+    assert r["total"] == 12 and len(r["items"]) == 5
+
+
+def test_leads_pages_newest_first(client):
+    _many_leads(client.db, 25)
+    first = client.get("/api/leads?per_page=10").json()
+    last = client.get("/api/leads?per_page=10&page=3").json()
+    assert first["total"] == 25 and first["items"][0]["source_id"] == "24"
+    assert [r["source_id"] for r in last["items"]] == ["4", "3", "2", "1", "0"]
+
+
+def test_page_past_the_end_returns_last_page(client):
+    """Item terakhir di halaman terakhir baru dikirim/dilewati: jangan tampilkan halaman kosong."""
+    _many_leads(client.db, 11)
+    r = client.get("/api/leads?per_page=5&page=9").json()
+    assert r["page"] == 3 and len(r["items"]) == 1
+
+
+@pytest.mark.parametrize("query", ["page=0&per_page=0", "page=-3&per_page=-1", "per_page=100000"])
+def test_page_values_are_clamped(client, query):
+    _many_leads(client.db, 120)
+    r = client.get(f"/api/leads?{query}").json()
+    assert r["page"] == 1 and 1 <= len(r["items"]) <= 100
+
+
+def test_empty_list_is_page_one(client):
+    assert client.get("/api/leads?page=4").json() == {"items": [], "total": 0, "page": 1, "per_page": 20}

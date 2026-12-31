@@ -45,7 +45,7 @@ def test_watch_creates_drafts_only(env):
     c.post("/api/watchlist", json={"platform": "youtube", "handle": "https://www.youtube.com/@Influencer", "label": "Inf"})
     assert db.watchlist()[0]["handle"] == "@Influencer"
     watch.scan_watchlist(db)
-    leads = {r["source_id"]: dict(r) for r in c.get("/api/leads?status=pending").json()}
+    leads = {r["source_id"]: dict(r) for r in c.get("/api/leads?status=pending").json()["items"]}
     assert set(leads) == {"vid1", "c1"}  # komentar kita di post + komentar relevan
     assert leads["vid1"]["kind"] == "watch_post" and leads["c1"]["kind"] == "watch"
     assert sent == []  # tidak ada yang terkirim otomatis
@@ -57,7 +57,7 @@ def test_bulk_send_only_selected(env):
     db, c, sent, _ = env
     db.add_watch("youtube", "@Influencer")
     watch.scan_watchlist(db)
-    ids = {r["source_id"]: r["id"] for r in c.get("/api/leads?status=pending").json()}
+    ids = {r["source_id"]: r["id"] for r in c.get("/api/leads?status=pending").json()["items"]}
     r = c.post("/api/leads-bulk/send", json={"ids": [ids["vid1"]]}).json()
     assert r["sent"] == 1 and sent == ["vid1"]  # komentar baru di video
     assert c.post("/api/leads-bulk/skip", json={"ids": [ids["c1"]]}).json() == {"skipped": 1}

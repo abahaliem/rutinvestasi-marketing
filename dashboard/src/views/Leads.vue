@@ -1,14 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { api, ask, errText, fmtTime, notify, type Lead } from '../api'
+import { api, ask, errText, fmtTime, notify, type Lead, type Page } from '../api'
 import StatusBadge from '../components/StatusBadge.vue'
 import WatchList from '../components/WatchList.vue'
+import Pagination from '../components/Pagination.vue'
+
+const PER_PAGE = 10
 
 const leads = ref<Lead[]>([])
 const status = ref('pending')
 const drafts = ref<Record<number, string>>({})
 const busy = ref<number | null>(null)
 const error = ref('')
+const page = ref(1)
+const total = ref(0)
+const list = ref<HTMLElement | null>(null)
+let latest = 0
+// Draft yang diketik tapi belum dikirim; tetap ada saat pindah halaman.
+const unsaved = new Map<number, string>()
 
 const xLen = (t: string) => t.replace(/https?:\/\/\S+/g, 'x'.repeat(23)).length
 // Batas balasan per platform (X dihitung dengan aturan URL 23 karakter).
@@ -24,13 +33,31 @@ const len = (l: Lead, t: string) => (l.platform === 'x' ? xLen(t) : t.length)
 const limit = (l: Lead) => LIMIT[l.platform] ?? 280
 
 async function load() {
+  const mine = ++latest // abaikan jawaban lama bila filter/halaman sudah berganti
+  const q = new URLSearchParams({ status: status.value, page: String(page.value), per_page: String(PER_PAGE) })
   try {
-    leads.value = await api.get<Lead[]>(`/leads${status.value ? `?status=${status.value}` : '?status='}`)
-    drafts.value = Object.fromEntries(leads.value.map((l) => [l.id, l.draft]))
+    const r = await api.get<Page<Lead>>(`/leads?${q}`)
+    if (mine !== latest) return
+    for (const l of leads.value) {
+      const text = drafts.value[l.id]
+      if (l.status === 'pending' && text !== l.draft) unsaved.set(l.id, text)
+      else unsaved.delete(l.id)
+    }
+    leads.value = r.items
+    total.value = r.total
+    page.value = r.page
+    drafts.value = Object.fromEntries(r.items.map((l) => [l.id, unsaved.get(l.id) ?? l.draft]))
+    // Pilihan hanya berlaku untuk lead yang terlihat di halaman ini.
+    selected.value = new Set(selectable.value.filter((l) => selected.value.has(l.id)).map((l) => l.id))
     error.value = ''
   } catch (e) {
-    error.value = errText(e)
+    if (mine === latest) error.value = errText(e)
   }
+}
+async function goTo(n: number) {
+  page.value = n
+  await load()
+  list.value?.scrollIntoView({ block: 'start' })
 }
 
 async function send(l: Lead) {
@@ -125,7 +152,7 @@ async function bulk(action: 'send' | 'skip') {
   }
 }
 
-watch(status, () => { selected.value = new Set(); load() })
+watch(status, () => { selected.value = new Set(); page.value = 1; load() })
 onMounted(load)
 </script>
 
@@ -149,8 +176,9 @@ onMounted(load)
       platform. Instagram tidak mengizinkan balasan lewat API: salin draft, buka postingannya, lalu tandai.
     </p>
     <WatchList />
+    <div ref="list" class="anchor" />
     <div v-if="selectable.length" class="card row bulk">
-      <label class="row check"><input type="checkbox" :checked="allSelected" @change="toggleAll" /> Pilih semua</label>
+      <label class="row check"><input type="checkbox" :checked="allSelected" @change="toggleAll" /> Pilih semua di halaman ini</label>
       <span class="muted">{{ selected.size }} dipilih</span>
       <span class="spacer" />
       <button class="btn" :disabled="!selected.size || bulkBusy" @click="bulk('skip')">Lewati yang dipilih</button>
@@ -191,10 +219,12 @@ onMounted(load)
         </button>
       </div>
     </article>
+    <Pagination :page="page" :per-page="PER_PAGE" :total="total" label="lead" @change="goTo" />
   </div>
 </template>
 
 <style scoped>
+.anchor { margin-bottom: -16px; } /* titik gulir tanpa menambah jarak grid */
 .narrow { width: auto; }
 .bulk { position: sticky; top: 8px; z-index: 2; padding: 12px 16px; }
 .check { gap: 8px; font-weight: 500; }

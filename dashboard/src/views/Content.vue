@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { api, CHANNEL_LABEL, errText, fmtDay, type ContentRow } from '../api'
+import { api, CHANNEL_LABEL, errText, fmtDay, type ContentRow, type Page } from '../api'
 import StatusBadge from '../components/StatusBadge.vue'
 import ContentDialog from '../components/ContentDialog.vue'
+import Pagination from '../components/Pagination.vue'
+
+const PER_PAGE = 20
 
 const rows = ref<ContentRow[]>([])
 const status = ref('')
@@ -11,22 +14,38 @@ const days = ref(30)
 const error = ref('')
 const loading = ref(false)
 const openId = ref<number | null>(null)
+const page = ref(1)
+const total = ref(0)
+const list = ref<HTMLElement | null>(null)
+let latest = 0
 
 async function load() {
+  const mine = ++latest // abaikan jawaban lama bila filter/halaman sudah berganti
   loading.value = true
-  const q = new URLSearchParams({ days: String(days.value) })
+  const q = new URLSearchParams({
+    days: String(days.value), page: String(page.value), per_page: String(PER_PAGE),
+  })
   if (status.value) q.set('status', status.value)
   if (channel.value) q.set('channel', channel.value)
   try {
-    rows.value = await api.get<ContentRow[]>(`/content?${q}`)
+    const r = await api.get<Page<ContentRow>>(`/content?${q}`)
+    if (mine !== latest) return
+    rows.value = r.items
+    total.value = r.total
+    page.value = r.page
     error.value = ''
   } catch (e) {
-    error.value = errText(e)
+    if (mine === latest) error.value = errText(e)
   } finally {
-    loading.value = false
+    if (mine === latest) loading.value = false
   }
 }
-watch([status, channel, days], load)
+async function goTo(n: number) {
+  page.value = n
+  await load()
+  list.value?.scrollIntoView({ block: 'start' })
+}
+watch([status, channel, days], () => { page.value = 1; load() })
 onMounted(load)
 </script>
 
@@ -55,7 +74,7 @@ onMounted(load)
     </div>
 
     <p v-if="error" class="card err" role="alert">{{ error }}</p>
-    <div class="card table-wrap">
+    <div ref="list" class="card table-wrap">
       <table>
         <thead><tr><th>Tanggal</th><th>Kanal</th><th>Topik</th><th>Status</th></tr></thead>
         <tbody>
@@ -70,6 +89,7 @@ onMounted(load)
         </tbody>
       </table>
     </div>
+    <Pagination :page="page" :per-page="PER_PAGE" :total="total" label="konten" @change="goTo" />
     <ContentDialog v-if="openId !== null" :id="openId" @close="openId = null" @changed="load" />
   </div>
 </template>

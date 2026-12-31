@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, ask, errText, notify } from '../api'
+import { usePaged } from '../paged'
+import Pagination from './Pagination.vue'
 
 interface Watch { id: number; platform: 'x' | 'threads' | 'youtube' | 'bluesky'; handle: string; label: string; active: number }
 
 const items = ref<Watch[]>([])
+const { page, shown, perPage, go } = usePaged(() => items.value, 10)
 const platform = ref<Watch['platform']>('youtube')
 const handle = ref('')
 const label = ref('')
@@ -65,7 +68,7 @@ onMounted(load)
     </form>
     <p v-if="!items.length" class="muted small">Belum ada akun. Tambahkan channel atau akun investasi yang ingin dipantau.</p>
     <ul v-else class="list">
-      <li v-for="w in items" :key="w.id" class="row" :class="{ off: !w.active }">
+      <li v-for="w in shown" :key="w.id" class="row" :class="{ off: !w.active }">
         <span class="chip">{{ PLATFORM[w.platform] }}</span>
         <strong>{{ w.label || w.handle }}</strong>
         <span v-if="w.label" class="muted small">{{ w.handle }}</span>
@@ -74,6 +77,7 @@ onMounted(load)
         <button class="btn small danger" :aria-label="`Hapus ${w.label || w.handle}`" @click="remove(w)">Hapus</button>
       </li>
     </ul>
+    <Pagination :page="page" :per-page="perPage" :total="items.length" label="akun yang dipantau" @change="go" />
   </section>
 </template>
 
