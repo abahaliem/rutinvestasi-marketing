@@ -109,6 +109,145 @@ def _internal_paths(markdown: str, site_url: str) -> list[str]:
     return paths
 
 
+# ---------------- kedalaman isi ----------------
+# Awalan masalah kedalaman: memicu tulis ulang, tidak menahan artikel.
+DEPTH_ISSUE = "isi: "
+KEYWORD_PER_100_WORDS = 1.5
+
+
+def depth_issues(md: str, keyword: str) -> list[str]:
+    issues = []
+    if not re.search(r"^\|.*\|\s*\n\|[\s:|-]+\|", md, re.MULTILINE) \
+            and len(re.findall(r"^\s*(?:[-*+]|\d+[.)]) ", md, re.MULTILINE)) < 3:
+        issues.append(DEPTH_ISSUE + "belum ada tabel atau daftar langkah")
+    if not re.search(r"Rp\. \d", md):
+        issues.append(DEPTH_ISSUE + "belum ada contoh angka dalam Rupiah")
+    sections = sum(1 for h in _H2.findall(md) if not _FAQ_H2.search(h))
+    if sections < 4:
+        issues.append(DEPTH_ISSUE + f"hanya {sections} bagian H2 di luar FAQ (minimal 4)")
+    hits = _norm(md).count(keyword) if keyword else 0
+    if hits > max(8, word_count(md) * KEYWORD_PER_100_WORDS / 100):
+        issues.append(DEPTH_ISSUE + f"kata kunci utama terlalu sering diulang ({hits} kali); pakai variasi")
+    return issues
+
+
+# Hitungan yang ditulis lengkap di satu baris, mis. "Rp. 500.000 x 12 = Rp. 6.000.000".
+_TERM = r"(?:Rp\. )?\d[\d.]*(?:,\d+)?%?(?: (?:bulan|tahun|hari|minggu|kali|gram|unit|lembar|orang))?"
+_OP = r" [x×*/:+−–-] "
+_EQUATION = re.compile(rf"({_TERM}(?:{_OP}{_TERM})+) = ({_TERM})(?![\d.,]*\d)")
+
+
+def _number(term: str) -> float:
+    digits = re.sub(r"[^\d.,]", "", term.removeprefix("Rp.")).strip(".")
+    if re.fullmatch(r"\d+\.\d{1,2}", digits):  # "5.5" (desimal gaya Inggris), bukan pemisah ribuan
+        digits = digits.replace(".", ",")
+    value = float(digits.replace(".", "").replace(",", "."))
+    return value / 100 if "%" in term else value
+
+
+def math_issues(md: str) -> list[str]:
+    """Hitungan Rupiah yang hasilnya salah. Rumus yang tidak bisa dibaca pasti dilewati, bukan ditebak."""
+    issues = []
+    for line in md.replace("**", "").splitlines():
+        for m in _EQUATION.finditer(line):
+            # Potongan dari rumus yang lebih panjang (ada operator di kiri/kanan) tidak dinilai.
+            if re.search(rf"\S{_OP}$", line[:m.start()]) or re.match(_OP, line[m.end():]):
+                continue
+            parts = re.split(f"({_OP})", m[1])
+            terms, ops = parts[::2], [o.strip() for o in parts[1::2]]
+            if any(o in "+-−–" and "%" in t for o, t in zip(ops, terms[1:])):
+                continue  # "Rp. X + 5%" punya lebih dari satu arti
+            total, current, sign = 0.0, _number(terms[0]), 1
+            try:
+                for op, term in zip(ops, terms[1:]):
+                    n = _number(term)
+                    if op in "x×*":
+                        current *= n
+                    elif op in "/:":
+                        current /= n
+                    else:
+                        total, current, sign = total + sign * current, n, 1 if op == "+" else -1
+            except ZeroDivisionError:
+                continue
+            total += sign * current
+            stated = _number(m[2])
+            close = lambda a, b: abs(a - b) <= max(1 if b > 100 else 0.01, abs(b) * 0.01)  # noqa: E731
+            if not close(total, stated) and not ("%" in m[2] and close(total, stated * 100)):
+                issues.append(f"hitungan salah: '{m[0]}'")
+    return issues
+
+
+# Kata umum yang tidak membedakan maksud pencarian.
+_COMMON = frozenset("apa itu cara untuk yang dan di ke dari saat bagi pemula adalah agar supaya dengan pada".split())
+
+
+def similar_keyword(a: str, b: str) -> bool:
+    """Dua kata kunci yang maksudnya sama akan saling berebut peringkat."""
+    x, y = (set(_norm(k).split()) - _COMMON for k in (a, b))
+    return bool(x and y) and len(x & y) / len(x | y) >= 0.8
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"“(*\[]?[A-Z])")
+
+
+_INLINE_NUMBER = re.compile(r"(?:^|\s+)\(?(\d)\) ")
+
+
+def split_inline_lists(md: str) -> str:
+    """Ubah "1) ... 2) ... 3) ..." yang ditumpuk dalam satu paragraf menjadi daftar bernomor."""
+    out = []
+    for block in re.split(r"\n\s*\n", md.strip()):
+        parts = _INLINE_NUMBER.split(block)
+        numbers = [int(n) for n in parts[1::2]]
+        if not _paragraphs(block) or len(numbers) < 2 or "(" in block and len(numbers) < 3 \
+                or numbers != list(range(numbers[0], numbers[0] + len(numbers))):
+            out.append(block)
+            continue
+        if parts[0].strip():
+            out.append(parts[0].strip())
+        out.append("\n".join(f"{n}. {t.strip().rstrip(',')}" for n, t in zip(numbers, parts[2::2])))
+    return "\n\n".join(out)
+
+
+_LIST_LINE = re.compile(r"\s*(?:[-*+]|\d+[.)]) ")
+
+
+def tidy_markdown(md: str) -> str:
+    """Rapikan Markdown yang salah tampil di web: daftar menempel di paragraf dan tabel tanpa baris pemisah."""
+    if "```" in md:
+        return md
+    out: list[str] = []
+    lines = md.split("\n")
+    for i, line in enumerate(lines):
+        prev = out[-1] if out else ""
+        if _LIST_LINE.match(line) and prev.strip() and not _LIST_LINE.match(prev) and not prev.startswith((" ", "\t")):
+            out.append("")
+        out.append(line)
+        after = lines[i + 1] if i + 1 < len(lines) else ""
+        if line.startswith("|") and not prev.startswith("|") and after.startswith("|") \
+                and not re.fullmatch(r"\|[\s:|-]+\|?\s*", after):
+            out.append("|" + " --- |" * (line.strip().strip("|").count("|") + 1))
+    return "\n".join(out)
+
+
+def split_long_paragraphs(md: str) -> str:
+    """Pecah paragraf panjang di batas kalimat, tanpa mengubah kata dan tanpa panggilan AI."""
+    out = []
+    for block in re.split(r"\n\s*\n", md.strip()):
+        if not _paragraphs(block) or word_count(block) <= PARAGRAPH_MAX or "\n- " in block or "\n|" in block:
+            out.append(block)
+            continue
+        current = ""
+        for sentence in _SENTENCE_END.split(block.strip()):
+            joined = f"{current} {sentence}".strip()
+            if current and word_count(joined) > PARAGRAPH_MAX - 10:
+                out.append(current)
+                joined = sentence
+            current = joined
+        out.append(current)
+    return "\n\n".join(out)
+
+
 def check_article(article: dict, site_url: str, *, used_keywords: Iterable[str] = (),
                   blog_slugs: Iterable[str] = ()) -> list[str]:
     """Masalah SEO artikel. Artikel lama tanpa `focus_keyword` dilewati."""
@@ -140,6 +279,8 @@ def check_article(article: dict, site_url: str, *, used_keywords: Iterable[str] 
             issues.append(f"kata kunci utama '{kw}' tidak ada di paragraf pertama")
         if not any(kw in _norm(h) for h in _H2.findall(md)):
             issues.append(f"kata kunci utama '{kw}' tidak ada di subjudul H2 mana pun")
+
+    issues += depth_issues(md, kw) + math_issues(md)
 
     if _faq_questions(md) < FAQ_MIN:
         issues.append(f"bagian FAQ (H2 'Pertanyaan yang sering muncul' + minimal {FAQ_MIN} pertanyaan H3) tidak ada")
@@ -195,7 +336,7 @@ def is_minor(issue: str) -> bool:
         return _MINOR_WORDS[0] <= int(m[1]) <= _MINOR_WORDS[1]
     if m := _PARA_ISSUE.match(issue):
         return int(m[1]) <= _MINOR_PARAGRAPH
-    return bool(_KEYWORD_PLACE_ISSUE.match(issue))
+    return bool(_KEYWORD_PLACE_ISSUE.match(issue)) or issue.startswith(DEPTH_ISSUE)
 
 
 def words_hint(issue: str) -> str:

@@ -64,6 +64,12 @@ def x_length(text: str) -> int:
     return len(_URL.sub("x" * X_URL_LEN, text))
 
 
+def use_kamu(text: str) -> str:
+    """Sapaan pembaca selalu "kamu": huruf besar hanya di awal kalimat."""
+    text = re.sub(r"(^|[.!?:]\s+|\n\s*(?:[-*#|>]+ |\d+\. )?)Anda\b", r"\1Kamu", text)
+    return re.sub(r"\bAnda\b", "kamu", text)
+
+
 def check_text(text: str) -> list[str]:
     issues: list[str] = []
     text = _URL.sub(" ", text)  # alamat berita bisa memuat "rp18400"; itu bukan tulisan kita
