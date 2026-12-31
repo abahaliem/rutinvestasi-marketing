@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     content_publish_at: str = "19:00"   # sosmed: puncak pemakaian malam
     article_publish_at: str = "07:00"   # artikel website: pembaca blog paling aktif pagi hari kerja
     content_auto_publish: bool = True
+    # Dua postingan pendek tambahan di Threads, di luar postingan utama jam CONTENT_PUBLISH_AT.
+    threads_extra_posts: bool = True
+    threads_morning_at: str = "07:30"
+    threads_noon_at: str = "12:00"
 
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""

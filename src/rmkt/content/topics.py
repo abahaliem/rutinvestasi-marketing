@@ -46,6 +46,14 @@ def all_topics() -> list[tuple[str, str]]:
     return [(p, t) for p, ts in PILLARS.items() for t in ts]
 
 
+def evergreen_topic(day: date, avoid: set[str]) -> str:
+    """Topik untuk postingan pendek: berputar di seluruh kalender tanpa menandainya terpakai,
+    supaya jatah topik artikel tidak habis."""
+    ts = [t for _, t in all_topics()]
+    order = [ts[((day.toordinal() + i) * 11) % len(ts)] for i in range(len(ts))]
+    return next((t for t in order if t not in avoid), order[0])
+
+
 def pick_topic(day: date, used: set[str]) -> tuple[str, str]:
     """Pilar bergilir per hari; ambil topik pertama yang belum dipakai."""
     pillars = list(PILLARS)

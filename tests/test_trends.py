@@ -171,3 +171,8 @@ def test_calendar_day_never_checks_trends(db, monkeypatch):
     monkeypatch.setattr(trends, "choose_topic", lambda *a: pytest.fail("hari kalender tidak cek tren"))
     pillar, topic, context, urls = generator.pick_daily_topic(db, CALENDAR_DAY, MARKET)
     assert pillar in generator.topics.PILLARS and "IHSG ditutup menguat" in context
+
+
+def test_selector_is_told_to_avoid_officials_and_elections():
+    from rmkt.content import trends
+    assert "pejabat" in trends.SELECT_SYSTEM and "pemilu" in trends.SELECT_SYSTEM

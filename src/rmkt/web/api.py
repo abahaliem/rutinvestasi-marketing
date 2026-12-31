@@ -32,7 +32,7 @@ from ..publish import bluesky, oauth
 
 log = logging.getLogger(__name__)
 DIST = Path(__file__).resolve().parents[3] / "dashboard" / "dist"
-CHANNELS = generator.CHANNELS
+CHANNELS = generator.ALL_CHANNELS
 VIDEO_CHANNELS = ("tiktok", *generator.VIDEO_CHANNELS)
 PLATFORMS = ("x", "tiktok", "threads", "instagram", "facebook", "youtube", "bluesky")
 # Bluesky memakai OAuth AT Protocol (modul publish/bluesky.py), bukan penyedia di oauth.PROVIDERS.
@@ -212,6 +212,8 @@ def create_app(db: DB | None = None) -> FastAPI:
             "logins": {p: login(p) for p in PLATFORMS},
             "schedule": {"generate_at": s.content_generate_at, "publish_at": s.content_publish_at,
                          "article_publish_at": s.article_publish_at,
+                         "threads_extra_at": ([s.threads_morning_at, s.threads_noon_at]
+                                              if s.threads_extra_posts else []),
                          "auto_publish": s.content_auto_publish},
         }
 
@@ -530,6 +532,9 @@ def create_app(db: DB | None = None) -> FastAPI:
             "content_generate_at": s.content_generate_at,
             "content_publish_at": s.content_publish_at,
             "article_publish_at": s.article_publish_at,
+            "threads_extra_posts": s.threads_extra_posts,
+            "threads_morning_at": s.threads_morning_at,
+            "threads_noon_at": s.threads_noon_at,
             "content_auto_publish": s.content_auto_publish,
             "x_mention_autoreply": s.x_mention_autoreply,
             "x_lead_search_enabled": s.x_lead_search_enabled,

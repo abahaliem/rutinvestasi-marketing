@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, timedelta
 
 import json
 import re
@@ -189,12 +189,17 @@ BASE_CHANNELS = ("article", "x_thread", "tiktok")
 VIDEO_CHANNELS = ("instagram", "facebook", "youtube")
 EXTRA_CHANNELS = ("threads", *VIDEO_CHANNELS)
 CHANNELS = BASE_CHANNELS + EXTRA_CHANNELS
+# Postingan pendek tambahan di Threads. Bukan bagian paket harian: topiknya sendiri, dibuat satu panggilan AI kecil.
+THREADS_EXTRA = ("threads_pagi", "threads_siang")
+THREADS_CHANNELS = ("threads", *THREADS_EXTRA)
+ALL_CHANNELS = CHANNELS + THREADS_EXTRA
 # Kanal yang menyertakan gambar harian saat terbit.
 IMAGE_CHANNELS = ("article", "x_thread", "threads", "facebook")
 THREADS_LIMIT = 500
 # Kanal -> akun yang harus login. Artikel ke website tidak butuh login sosmed.
 CHANNEL_PLATFORM = {"x_thread": "x", "tiktok": "tiktok", "threads": "threads",
-                    "instagram": "instagram", "facebook": "facebook", "youtube": "youtube"}
+                    "instagram": "instagram", "facebook": "facebook", "youtube": "youtube",
+                    **{ch: "threads" for ch in THREADS_EXTRA}}
 
 
 def active_channels(db: DB) -> list[str]:
@@ -276,7 +281,7 @@ def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] =
         if not scenes:
             issues.append("skrip tanpa adegan")
         return issues
-    if channel == "threads":
+    if channel in THREADS_CHANNELS:
         posts = payload["posts"]
         issues = guardrails.check_content("\n".join(posts))
         for i, p in enumerate(posts, 1):
@@ -394,7 +399,7 @@ _THREADS_TOPICS = [
     (r"sbn|obligasi|sukuk|surat utang", "Obligasi"),
     (r"emas", "Emas"),
     (r"saham|dividen|ihsg|ipo", "Saham"),
-    (r"investasi|investor|portofolio|dca|nilai aset", "Investasi"),
+    (r"investasi|investor|portofolio|dca|nilai aset|diversifikasi|profil risiko|trading", "Investasi"),
 ]
 
 
@@ -518,4 +523,86 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
     from .image import save_brief  # impor di sini: modul gambar butuh Pillow & brand
     save_brief(db, day.isoformat(), pack.image.model_dump())
     db.mark_topic(topic)
+    return ids
+
+
+# ---------------- postingan pendek tambahan (pagi dan siang) ----------------
+
+_EXTRA_FIELDS = {
+    "threads_pagi": "Postingan Threads pagi",
+    "threads_siang": "Postingan Threads siang",
+}
+
+
+def _extra_model(channels: Iterable[str]) -> type[BaseModel]:
+    return create_model("ThreadsExtra", **{
+        ch: (str, Field(description=f"{_EXTRA_FIELDS[ch]}: satu postingan, maks {THREADS_SHORT_LIMIT} karakter"))
+        for ch in channels})
+
+
+def _extra_topics(db: DB, day: date, channels: Iterable[str]) -> dict[str, tuple[str, str]]:
+    """Kanal -> (topik, fakta berita). Siang memakai berita hangat bila ada yang cocok."""
+    avoid = {r["topic"] for r in db.content_for_day(day.isoformat()) if r["channel"] not in THREADS_EXTRA}
+    out: dict[str, tuple[str, str]] = {}
+    for ch in channels:
+        chosen = None
+        if ch == "threads_siang":
+            used = db.used_topics() | db.channel_topics(ch) | avoid
+            chosen = trends.choose_topic(trends.fetch_trends(), news.fetch_news(), used)
+        if chosen:
+            topic, facts = chosen[0], "\n".join(x for x in chosen[1].splitlines() if not x.startswith("Tautkan"))
+        else:  # siang digeser dua minggu supaya tidak sama dengan topik pagi hari-hari berikutnya
+            shift = 14 * THREADS_EXTRA.index(ch)
+            topic, facts = topics.evergreen_topic(day + timedelta(days=shift), avoid), ""
+        out[ch] = (topic, facts)
+        avoid.add(topic)
+    return out
+
+
+def _extra_prompt(day: date, picked: dict[str, tuple[str, str]]) -> str:
+    parts = []
+    for ch, (topic, facts) in picked.items():
+        opening = _THREADS_OPENINGS[(day.toordinal() + 1 + THREADS_EXTRA.index(ch)) % len(_THREADS_OPENINGS)]
+        parts.append(f"[{ch}] {_EXTRA_FIELDS[ch]}\nTopik: {topic}\nPembuka: {opening}."
+                     + (f"\n{facts}" if facts else ""))
+    return (
+        "Tulis postingan pendek untuk Threads, satu per topik di bawah. Ini bukan artikel dan bukan thread.\n\n"
+        + "\n\n".join(parts)
+        + f"\n\nAturan tiap postingan: satu gagasan saja, maksimal {THREADS_SHORT_LIMIT} karakter, bisa dipahami "
+          "tanpa konteks lain, ditutup satu pertanyaan ringan yang bisa dijawab dalam beberapa kata. Tanpa URL, "
+          "tanpa hashtag, tanpa menyebut Rutinvestasi. Bila memakai fakta berita, sebut nama medianya. Jangan "
+          "membuka dengan \"Ada yang pernah\" atau \"Pernah nggak\", dan jangan memakai \"Tenang, banyak yang "
+          "begitu\" atau sejenisnya. Baca ulang: setiap kalimat harus utuh dan masuk akal.")
+
+
+def generate_threads_extra(db: DB, day: date, channels: Iterable[str] = THREADS_EXTRA) -> list[int]:
+    """Buat postingan pendek tambahan dan simpan per kanal. Mengembalikan id baris content."""
+    channels = list(channels)
+    if not channels:
+        return []
+    picked = _extra_topics(db, day, channels)
+    prompt = _extra_prompt(day, picked)
+    ask = lambda text, chs: llm.generate(_system(), text, _extra_model(chs), effort="high",  # noqa: E731
+                                         max_tokens=8000).model_dump()
+    posts = ask(prompt, channels)
+
+    def problems(ch: str) -> list[str]:
+        return check_channel(ch, {"posts": [posts[ch]]}) + check_threads_style([posts[ch]], short=True)
+
+    bad = {ch: p for ch in channels if (p := problems(ch))}
+    if bad:
+        log.warning("tulis ulang %s karena %s", list(bad), bad)
+        reasons = "\n".join(f"- [{ch}] {i}\n  versi lama: {posts[ch]}" for ch, p in bad.items() for i in p)
+        try:
+            posts.update(ask(f"{prompt}\n\nVersi sebelumnya ditolak:\n{reasons}\n\n"
+                             f"Tulis ulang HANYA {', '.join(bad)}.", list(bad)))
+        except Exception:
+            log.exception("tulis ulang postingan Threads gagal; pakai versi pertama")
+
+    ids = []
+    for ch in channels:
+        payload = {"posts": [posts[ch].strip()]}
+        issues = check_channel(ch, payload)
+        status = "blocked" if issues else ("approved" if get_settings().content_auto_publish else "draft")
+        ids.append(db.upsert_content(day.isoformat(), ch, picked[ch][0], payload, status, issues))
     return ids

@@ -12,7 +12,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS content (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     day         TEXT NOT NULL,             -- YYYY-MM-DD (WIB)
-    channel     TEXT NOT NULL,             -- article | x_thread | tiktok | threads | instagram | facebook | youtube
+    channel     TEXT NOT NULL,             -- article | x_thread | tiktok | threads[_pagi|_siang] | instagram | facebook | youtube
     topic       TEXT NOT NULL,
     payload     TEXT NOT NULL,             -- JSON
     status      TEXT NOT NULL,             -- draft | approved | blocked | published | failed | rejected
@@ -146,6 +146,10 @@ class DB:
     def used_topics(self) -> set[str]:
         with self.conn() as c:
             return {r["topic"] for r in c.execute("SELECT topic FROM used_topics")}
+
+    def channel_topics(self, channel: str) -> set[str]:
+        with self.conn() as c:
+            return {r["topic"] for r in c.execute("SELECT topic FROM content WHERE channel=?", (channel,))}
 
     def mark_topic(self, topic: str) -> None:
         with self.conn() as c:

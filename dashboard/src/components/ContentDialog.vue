@@ -19,7 +19,7 @@ const dirty = computed(() => item.value && JSON.stringify(draft.value) !== JSON.
 // Perkiraan panjang menurut X: URL dihitung 23 karakter.
 const xLen = (t: string) => t.replace(/https?:\/\/\S+/g, 'x'.repeat(23)).length
 // Batas per post: X 280 (URL dihitung 23), Threads 500 karakter biasa.
-const isThreads = computed(() => item.value?.channel === 'threads')
+const isThreads = computed(() => item.value?.channel.startsWith('threads') ?? false)
 const postLimit = computed(() => (isThreads.value ? 500 : 280))
 const postLen = (t: string) => (isThreads.value ? t.length : xLen(t))
 const minPosts = computed(() => (isThreads.value ? 1 : 3))
@@ -122,7 +122,7 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
       </template>
 
       <!-- Thread X / Threads -->
-      <template v-else-if="item.channel === 'x_thread' || item.channel === 'threads'">
+      <template v-else-if="item.channel === 'x_thread' || isThreads">
         <div v-for="(_, i) in draft.posts" :key="i" class="field">
           <label :for="`p-${i}`">Post {{ i + 1 }}
             <span :class="postLen(draft.posts[i]) > postLimit ? 'over' : 'muted'">({{ postLen(draft.posts[i]) }}/{{ postLimit }})</span></label>
