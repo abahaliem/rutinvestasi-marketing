@@ -54,13 +54,32 @@ def x_metrics(db: DB, post_id: str) -> Metric:
             "saves": m.get("bookmark_count", 0)}
 
 
+def _threads_comments(tok: dict, media_id: str) -> int:
+    """Komentar dari orang lain. Insight `replies` ikut menghitung sambungan thread dan balasan kita sendiri."""
+    n, after = 0, None
+    for _ in range(20):  # batas aman
+        r = httpx.get(f"{TH_GRAPH}/v1.0/{media_id}/conversation", params={
+            "fields": "id,username,is_reply_owned_by_me", "limit": 100, "access_token": tok["access_token"],
+            **({"after": after} if after else {}),
+        }, timeout=30)
+        data = _check(r, "Threads baca percakapan")
+        n += sum(not c.get("is_reply_owned_by_me") and c.get("username") != tok.get("username")
+                 for c in data.get("data", []))
+        paging = data.get("paging") or {}
+        after = (paging.get("cursors") or {}).get("after")
+        if not paging.get("next") or not after:
+            break
+    return n
+
+
 def threads_metrics(db: DB, media_id: str) -> Metric:
     tok = threads_token(db)
     r = httpx.get(f"{TH_GRAPH}/v1.0/{media_id}/insights", params={
         "metric": "views,likes,replies,reposts,quotes,shares", "access_token": tok["access_token"],
     }, timeout=30)
     i = _insights(_check(r, "Threads insights"))
-    return {"views": i.get("views"), "likes": i.get("likes", 0), "comments": i.get("replies", 0),
+    return {"views": i.get("views"), "likes": i.get("likes", 0),
+            "comments": _threads_comments(tok, media_id) if i.get("replies") else 0,
             "shares": i.get("reposts", 0) + i.get("quotes", 0) + i.get("shares", 0), "saves": 0}
 
 
@@ -186,7 +205,7 @@ def topic_scores(rows: list[dict]) -> list[dict]:
     out = [{**d, "score": round(sum(d["ratios"]) / len(d["ratios"]), 2)} for d in days.values()]
     for d in out:
         del d["ratios"]
-    return sorted(out, key=lambda d: d["score"], reverse=True)
+    return sorted(out, key=lambda d: (d["score"], d["views"]), reverse=True)
 
 
 MIN_DAYS_FOR_FEEDBACK = 4
@@ -200,12 +219,15 @@ def prompt_insight(db: DB) -> str:
     if len(scores) < MIN_DAYS_FOR_FEEDBACK:
         return ""
     n = min(3, len(scores) // 2)
+    seen = [d for d in scores[:n] if d["score"] > 0 or d["views"] > 0]
+    if not seen:  # belum ada yang melihat apa pun: tidak ada yang bisa dipelajari
+        return ""
 
     def line(d: dict) -> str:
         hook = d["hooks"].get("x_thread") or d["hooks"].get("threads") or next(iter(d["hooks"].values()), "")
         return f'- {d["topic"]} (skor {d["score"]}): pembuka "{hook[:200]}"'
 
-    best = "\n".join(line(d) for d in scores[:n])
+    best = "\n".join(line(d) for d in seen)
     worst = "\n".join(line(d) for d in scores[-n:])
     return (
         "Catatan performa konten kita sebelumnya (skor 1 = rata-rata; di atas 1 lebih banyak direspons):\n"
