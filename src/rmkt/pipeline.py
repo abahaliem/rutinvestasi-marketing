@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from datetime import date, datetime
 from pathlib import Path
 
@@ -107,6 +108,36 @@ def run_generate(db: DB, day: date | None = None) -> None:
                       f"sosmed {s.content_publish_at} WIB"
                       + (f", Threads juga {' dan '.join(publish_time(c) for c in slots)}" if slots else "") + ".\n"
                       f"Topik: {rows[0]['topic']}")
+
+
+# Jeda coba ulang (menit setelah CONTENT_GENERATE_AT) bila pembuatan konten gagal, mis. AI sedang mati.
+RETRY_MINUTES = (20, 45, 75)
+_generate_lock = threading.Lock()
+
+
+def generate_attempts(start: str, article_at: str) -> list[str]:
+    """Jam percobaan membuat konten; coba ulang hanya yang masih sebelum artikel terbit."""
+    def minutes(t: str) -> int:
+        hh, mm = map(int, t.split(":"))
+        return hh * 60 + mm
+    first = minutes(start)
+    times = [first] + [first + m for m in RETRY_MINUTES if first + m < minutes(article_at)]
+    return [f"{t // 60:02d}:{t % 60:02d}" for t in times]
+
+
+def ensure_generated(db: DB, last: bool) -> None:
+    """Buat konten hari ini bila artikelnya belum ada. Kegagalan baru dilaporkan di percobaan terakhir."""
+    with _generate_lock:  # percobaan sebelumnya bisa masih menunggu AI
+        day = today()
+        if any(r["channel"] == "article" for r in db.content_for_day(day.isoformat())):
+            return
+        try:
+            run_generate(db, day)
+        except Exception as e:
+            if last:
+                # Tanggal ikut di pesan: kegagalan yang sama besok tetap dilaporkan.
+                raise RuntimeError(f"konten {day.isoformat()} belum dibuat setelah semua percobaan: {e}") from e
+            log.warning("pembuatan konten gagal, dicoba lagi nanti", exc_info=True)
 
 
 def _preview(row) -> str:

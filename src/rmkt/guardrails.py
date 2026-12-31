@@ -49,7 +49,7 @@ _AUDIENCE_CLAIMS = re.compile(
 
 X_LIMIT = 280
 X_URL_LEN = 23
-_URL = re.compile(r"https?://\S+")
+_URL = re.compile(r"https?://[^\s)]+")
 
 
 def format_rupiah(amount: int | float) -> str:
@@ -66,6 +66,7 @@ def x_length(text: str) -> int:
 
 def check_text(text: str) -> list[str]:
     issues: list[str] = []
+    text = _URL.sub(" ", text)  # alamat berita bisa memuat "rp18400"; itu bukan tulisan kita
     for m in _ABBREV.finditer(text):
         issues.append(f"nominal disingkat: '{m.group(0).strip()}' (tulis penuh, mis. {format_rupiah(1_000_000)})")
     for m in _RP_FORMAT.finditer(text):

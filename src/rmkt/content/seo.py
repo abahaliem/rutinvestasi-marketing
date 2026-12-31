@@ -181,6 +181,33 @@ def check_article(article: dict, site_url: str, *, used_keywords: Iterable[str] 
     return issues
 
 
+# Kekurangan kecil: tetap memicu satu kali tulis ulang, tetapi tidak menahan artikel. Aturan keuangan,
+# link, judul, dan kata kunci ganda tidak pernah masuk sini.
+_MINOR_WORDS = (700, 1300)
+_MINOR_PARAGRAPH = 90
+_WORDS_ISSUE = re.compile(r"artikel (\d+) kata ")
+_PARA_ISSUE = re.compile(r"\d+ paragraf lebih dari \d+ kata \(terpanjang (\d+)\)")
+_KEYWORD_PLACE_ISSUE = re.compile(r"kata kunci utama '.*' tidak ada di (?:paragraf pertama|subjudul H2 mana pun)$")
+
+
+def is_minor(issue: str) -> bool:
+    if m := _WORDS_ISSUE.match(issue):
+        return _MINOR_WORDS[0] <= int(m[1]) <= _MINOR_WORDS[1]
+    if m := _PARA_ISSUE.match(issue):
+        return int(m[1]) <= _MINOR_PARAGRAPH
+    return bool(_KEYWORD_PLACE_ISSUE.match(issue))
+
+
+def words_hint(issue: str) -> str:
+    """Arahan jumlah kata yang konkret; model sulit menebak kekurangannya dari angka batas saja."""
+    m = _WORDS_ISSUE.match(issue)
+    if not m:
+        return ""
+    diff = 1000 - int(m[1])
+    return (f"Tambah sekitar {diff} kata: perdalam contoh hitungan dan penjelasan di bagian yang sudah ada."
+            if diff > 0 else f"Kurangi sekitar {-diff} kata: buang pengulangan.")
+
+
 def prompt_context(site_url: str, *, used_keywords: Iterable[str] = (), blog_slugs: Iterable[str] = ()) -> str:
     """Daftar link internal yang boleh dipakai dan kata kunci yang sudah terpakai, untuk prompt AI."""
     base = site_url.rstrip("/")

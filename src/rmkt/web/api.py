@@ -248,7 +248,7 @@ def create_app(db: DB | None = None) -> FastAPI:
             issues = generator.check_channel(r["channel"], body.payload, used_keywords=used, blog_slugs=slugs)
         except (KeyError, TypeError) as e:
             raise HTTPException(422, f"format konten tidak lengkap: {e}")
-        status = "blocked" if issues else ("approved" if r["status"] == "approved" else "draft")
+        status = "blocked" if generator.blocking_issues(issues) else ("approved" if r["status"] == "approved" else "draft")
         db.update_content(content_id, payload=body.payload, issues=issues, status=status, error=None)
         if r["channel"] == "tiktok":
             pipeline.video_path(r["day"]).unlink(missing_ok=True)  # dirender ulang saat terbit
