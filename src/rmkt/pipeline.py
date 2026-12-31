@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .config import get_settings
-from .content.generator import CHANNEL_PLATFORM, VIDEO_CHANNELS, generate_daily, video_caption
+from .content.generator import CHANNEL_PLATFORM, VIDEO_CHANNELS, generate_daily, threads_topic, video_caption
 from .content.image import ensure_image, image_path, load_brief, public_url, render_image, save_brief
 from .db import DB
 from .notify import telegram
@@ -115,7 +115,8 @@ def publish_one(db: DB, row) -> str:
         image_url = public_url(db, day) if img else None
         posts = tag_posts(payload["posts"], ch, day, limit=ThreadsClient.LIMIT)
         return ThreadsClient(db).post_thread(posts, image_url=image_url,
-                                             alt=img["alt"] if img else "")[0]
+                                             alt=img["alt"] if img else "",
+                                             topic_tag=threads_topic(row["topic"]))[0]
     if ch in VIDEO_CHANNELS:
         if ch in ("facebook", "youtube"):  # link di caption Instagram tidak bisa diklik
             payload = {**payload, "caption": tag_caption(payload["caption"], ch, day)}

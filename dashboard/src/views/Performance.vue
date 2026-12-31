@@ -92,7 +92,7 @@ onUnmounted(() => clearInterval(timer))
           sebagai acuan saat membuat konten berikutnya.
         </span>
         <span v-else>
-          <strong>AI belum memakai data performa.</strong> Butuh minimal 4 hari konten yang sudah terukur
+          <strong>AI belum memakai data performa.</strong> Butuh minimal 4 hari konten yang sudah terukur dan dilihat orang
           (sekarang {{ measuredDays }}).
         </span>
       </section>

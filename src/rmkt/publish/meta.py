@@ -45,24 +45,35 @@ class ThreadsClient:
         return _check(r, f"Threads {path}")
 
     def post(self, text: str, reply_to: str | None = None, image_url: str | None = None,
-             alt: str = "") -> str:
+             alt: str = "", topic_tag: str = "") -> str:
         body = {"media_type": "TEXT", "text": text}
         if image_url:
             body = {"media_type": "IMAGE", "text": text, "image_url": image_url}
             if alt:
                 body["alt_text"] = alt[:1000]
+        if topic_tag:
+            body["topic_tag"] = topic_tag
         if reply_to:
             body["reply_to_id"] = reply_to
-        container = self._post("/me/threads", body)["id"]
+        try:
+            container = self._post("/me/threads", body)["id"]
+        except RuntimeError as e:
+            if not topic_tag:
+                raise
+            log.warning("Threads menolak postingan dengan topik %r, coba tanpa topik: %s", topic_tag, e)
+            body.pop("topic_tag")
+            container = self._post("/me/threads", body)["id"]
         time.sleep(10 if image_url else 3)  # beri waktu server memproses container sebelum diterbitkan
         return self._post("/me/threads_publish", {"creation_id": container})["id"]
 
-    def post_thread(self, posts: list[str], image_url: str | None = None, alt: str = "") -> list[str]:
-        """Thread berantai; gambar (URL publik https) menempel di post pertama."""
+    def post_thread(self, posts: list[str], image_url: str | None = None, alt: str = "",
+                    topic_tag: str = "") -> list[str]:
+        """Thread berantai; gambar (URL publik https) dan topik menempel di post pertama."""
         ids: list[str] = []
         prev = None
         for i, p in enumerate(posts):
-            prev = self.post(p, reply_to=prev, image_url=image_url if i == 0 else None, alt=alt)
+            prev = self.post(p, reply_to=prev, image_url=image_url if i == 0 else None, alt=alt,
+                             topic_tag=topic_tag if i == 0 else "")
             ids.append(prev)
         return ids
 

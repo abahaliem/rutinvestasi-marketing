@@ -37,6 +37,9 @@ server; lihat README.md.
   berikutnya dari yang ramai dicari (`src/rmkt/content/trends.py`: RSS resmi Google Trends Indonesia +
   berita pasar), dipilih model filter hanya bila ada sudut edukasi keuangan yang jujur.
   Fakta peristiwa hanya dari berita kandidat itu. Tidak cocok atau gagal: kalender `topics.py`.
+- Threads (`generator.threads_brief`): dua hari postingan tunggal, dua hari thread, pembuka bergilir.
+  Gaya (`check_threads_style`) hanya memicu tulis ulang, tidak memblokir. Topik (`threads_topic`)
+  dipasang di post pertama saat terbit, tanpa AI. Metrik komentar Threads tidak menghitung balasan sendiri.
 - Satu gambar per hari (`src/rmkt/content/image.py`): foto Pixabay + kartu brand 1200x675, dipakai
   artikel, X, Threads, dan Facebook. Teks di gambar ikut diperiksa guardrails.
 

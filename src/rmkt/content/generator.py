@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from datetime import date
 
 import json
+import re
 
 from pydantic import BaseModel, Field, create_model
 
@@ -71,7 +72,8 @@ class ContentPack(BaseModel):
     image: ImageBrief
     article: Article
     x_thread: list[str] = Field(description="Thread X 5-8 post, tiap post maks 260 karakter")
-    threads: list[str] = Field(description="Thread untuk Threads 3-6 post, tiap post maks 450 karakter, "
+    threads: list[str] = Field(description="Isi Threads: satu postingan atau thread 3-6 post sesuai format "
+                                           "Threads hari ini, tiap post maks 450 karakter, "
                                            "lebih santai dan mengajak diskusi, bukan salinan thread X")
     tiktok: TikTokScript
     instagram: VideoCopy = Field(description="Reels: caption 2-4 kalimat + ajakan simpan/bagikan, 8-12 hashtag")
@@ -148,7 +150,8 @@ Format:
 - Thread X: post pertama adalah keresahan yang bikin orang berhenti scroll. Post terakhir mengajak follow untuk edukasi harian
   dan boleh menyertakan {{site}}. Tanpa hashtag berlebihan (maks 1 per post).
 - Threads: bukan salinan thread X. Lebih santai dan personal, boleh lebih panjang per post,
-  akhiri dengan pertanyaan yang mengajak orang membalas. Maks 1 hashtag di seluruh thread.
+  akhiri dengan pertanyaan yang mengajak orang membalas. Ikuti "Format Threads hari ini" di
+  permintaan. Tanpa hashtag (topik dipasang otomatis).
 - TikTok: hook kuat, satu ide per adegan, ditutup ajakan follow.
 - Gambar: satu gambar dipakai bersama artikel, thread X, Threads, dan Facebook. Tulis judul gambar
   dari keresahan yang sama dengan pembuka thread, dan kata kunci foto yang menggambarkan suasananya.
@@ -170,12 +173,13 @@ PART_LABEL = {"image": "gambar", "article": "artikel", "x_thread": "thread X", "
 
 
 def build_prompt(pillar: str, topic: str, headlines: str, insight: str = "", seo_context: str = "",
-                 parts: list[str] | None = None) -> str:
+                 parts: list[str] | None = None, threads: str = "") -> str:
     return (
         f"Pilar konten: {pillar}\nTopik hari ini: {topic}\n\n"
         f"Berita pasar terbaru (opsional, kaitkan hanya bila relevan dengan topik):\n{headlines}\n\n"
         + (f"{insight}\n\n" if insight else "")
         + (f"{seo_context}\n\n" if seo_context else "")
+        + (f"{threads}\n\n" if threads else "")
         + "Buat satu paket konten untuk topik ini, HANYA berisi: "
         + ", ".join(PART_LABEL[p] for p in (parts or list(ContentPack.model_fields))) + "."
     )
@@ -382,6 +386,69 @@ def repair_prompt(prompt: str, pack: BaseModel, fields: list[str], issues: dict[
             "dan perbaiki semua poin itu.")
 
 
+# ---------------- Threads: topik, format, dan pembuka ----------------
+# Topik (topic_tag) membuat postingan muncul di halaman topik itu. Dipilih dari topik harian tanpa AI.
+# Urutan penting: yang spesifik dulu. Threads melarang titik dan "&" di topic_tag.
+_THREADS_TOPICS = [
+    (r"reksa ?dana", "Reksa Dana"),
+    (r"sbn|obligasi|sukuk|surat utang", "Obligasi"),
+    (r"emas", "Emas"),
+    (r"saham|dividen|ihsg|ipo", "Saham"),
+    (r"investasi|investor|portofolio|dca|nilai aset", "Investasi"),
+]
+
+
+def threads_topic(topic: str) -> str:
+    for pattern, tag in _THREADS_TOPICS:
+        if re.search(rf"\b(?:{pattern})\b", topic, re.IGNORECASE):
+            return tag
+    return "Keuangan Pribadi"
+
+
+THREADS_SHORT_LIMIT = 300
+_THREADS_OPENINGS = [
+    "pernyataan singkat yang membalik anggapan umum",
+    "situasi sehari-hari yang sangat spesifik, langsung dari tengah kejadian",
+    "contoh hitungan kecil yang hasilnya mengejutkan (sebut sebagai contoh)",
+    "satu kesalahan yang sering terjadi, disebut langsung di kalimat pertama",
+    "dua pilihan yang sama-sama masuk akal, lalu tanya pembaca pilih mana",
+]
+_WORN_OPENING = re.compile(
+    r"^\W*(?:ada yang|pernah)\b|\btenang\b[^.?!]*\b(?:banyak yang|bukan kamu|(?:tidak|nggak) sendirian)",
+    re.IGNORECASE)
+
+
+def is_short_threads_day(day: date) -> bool:
+    """Dua hari postingan tunggal, dua hari thread; masing-masing kena hari tren dan hari kalender."""
+    return day.toordinal() % 4 < 2
+
+
+def threads_brief(day: date) -> str:
+    shape = (f"SATU postingan saja, maksimal {THREADS_SHORT_LIMIT} karakter: satu gagasan, lalu satu pertanyaan "
+             "ringan yang bisa dijawab dalam beberapa kata" if is_short_threads_day(day)
+             else "thread 3-6 post; post pertama harus menarik walau dibaca sendirian")
+    opening = _THREADS_OPENINGS[day.toordinal() % len(_THREADS_OPENINGS)]
+    return (f"Format Threads hari ini: {shape}. Pembuka: {opening}. Jangan membuka dengan \"Ada yang pernah\" "
+            "atau \"Pernah nggak\", dan jangan memakai \"Tenang, banyak yang begitu\" atau sejenisnya.")
+
+
+def check_threads_style(posts: list[str], *, short: bool) -> list[str]:
+    """Gaya dan format harian. Hanya memicu tulis ulang; tidak memblokir penerbitan."""
+    issues = []
+    if posts and _WORN_OPENING.search(posts[0]):
+        issues.append("pembuka terlalu sering dipakai, ganti sesuai format Threads hari ini")
+    if short:
+        if len(posts) != 1:
+            issues.append(f"hari ini harus satu postingan saja, bukan {len(posts)}")
+        elif len(posts[0]) > THREADS_SHORT_LIMIT:
+            issues.append(f"postingan tunggal terlalu panjang ({len(posts[0])} > {THREADS_SHORT_LIMIT})")
+        if posts and "?" not in posts[-1]:
+            issues.append("belum ada pertanyaan untuk pembaca")
+    elif len(posts) < 3:
+        issues.append(f"hari ini harus thread 3-6 post, bukan {len(posts)}")
+    return issues
+
+
 def is_trend_day(day: date) -> bool:
     """Selang-seling: hari ordinal genap ambil dari tren Google, hari ganjil dari kalender edukasi."""
     return day.toordinal() % 2 == 0
@@ -408,23 +475,36 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 2) -> list[int]:
     seo_context = seo.prompt_context(get_settings().site_url, used_keywords=used_keywords, blog_slugs=blog_slugs)
     channels = active_channels(db)
     model = pack_model(channels)
-    prompt = build_prompt(pillar, topic, headlines, insight, seo_context, parts=list(model.model_fields))
+    prompt = build_prompt(pillar, topic, headlines, insight, seo_context, parts=list(model.model_fields),
+                          threads=threads_brief(day) if "threads" in channels else "")
+
+    def style_issues() -> list[str]:
+        return check_threads_style(pack.threads, short=is_short_threads_day(day)) if "threads" in channels else []
 
     pack = llm.generate(_system(), prompt, model, effort="high", max_tokens=32000)
     issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs,
                         source_urls=source_urls)
     for attempt in range(2, max_attempts + 1):
-        if not any(issues.values()):
+        todo = {**issues, "threads": issues.get("threads", []) + style_issues()}
+        if not any(todo.values()):
             break
         # Hemat token: hanya bagian yang gagal yang dibuat ulang, bukan seluruh paket.
-        fields = failing_fields(issues)
-        log.warning("percobaan %s: ulang %s karena %s", attempt, fields, issues)
-        fix = llm.generate(_system(), repair_prompt(prompt, pack, fields, issues), repair_model(fields),
-                           effort="high", max_tokens=32000)
+        fields = failing_fields(todo)
+        log.warning("percobaan %s: ulang %s karena %s", attempt, fields, todo)
+        try:
+            fix = llm.generate(_system(), repair_prompt(prompt, pack, fields, todo), repair_model(fields),
+                               effort="high", max_tokens=32000)
+        except Exception:
+            if any(issues.values()):
+                raise
+            log.exception("tulis ulang gaya Threads gagal; pakai versi pertama")
+            break
         pack = pack.model_copy(update={f: getattr(fix, f) for f in fields})
         issues = check_pack(pack, channels, used_keywords=used_keywords, blog_slugs=blog_slugs,
                             source_urls=source_urls)
 
+    if style_issues():
+        log.warning("gaya Threads belum ideal, tetap dipakai: %s", style_issues())
     s = get_settings()
     ids = []
     payloads = {ch: p for ch, p in payloads_with_sources(pack, source_urls).items() if ch in channels}
