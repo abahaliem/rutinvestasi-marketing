@@ -310,3 +310,11 @@ def test_system_prompt_has_no_story_example_and_forbids_claims():
     s = generator.SYSTEM
     assert '("Pernah nggak sih kamu...", "Banyak yang cerita ke kami...")' not in s
     assert "Rutinvestasi baru mulai" in s
+
+
+def test_calendar_lasts_months_and_is_clean():
+    all_t = [t for _, t in topics.all_topics()]
+    assert len(all_t) >= 60  # dipakai dua hari sekali: sekitar empat bulan dari kalender penuh
+    assert len({t.lower() for t in all_t}) == len(all_t)
+    assert {t: i for t in all_t if (i := guardrails.check_content(t))} == {}
+    assert min(len(ts) for ts in topics.PILLARS.values()) >= 15  # pilar tetap bisa bergilir
