@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   x_max_replies_per_day: 'Maks balasan X per hari',
   comment_autoreply: 'Balas komentar otomatis',
   comment_max_replies_per_day: 'Maks balasan komentar per platform per hari',
+  video_enabled: 'Buat video',
   tiktok_privacy_level: 'Privasi video TikTok',
   youtube_privacy_status: 'Privasi video YouTube',
   threads_configured: 'App Threads',

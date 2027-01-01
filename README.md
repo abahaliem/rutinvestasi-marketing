@@ -5,12 +5,12 @@ Mesin pemasaran otomatis Rutinvestasi. Berjalan terus di server dan setiap hari:
 1. **05:30 WIB:** memilih satu topik edukasi, membaca berita pasar (RSS), lalu AI membuat
    - artikel SEO untuk rutinvestasi.com,
    - thread X dan thread Threads (ditulis terpisah, Threads lebih santai dan mengajak diskusi),
-   - skrip video TikTok yang langsung dirender menjadi video vertikal bersuara. Video yang sama
+   - bila `VIDEO_ENABLED=true` (default mati): skrip video TikTok yang langsung dirender menjadi video vertikal bersuara. Video yang sama
      juga terbit sebagai Instagram Reels, video Facebook Page, dan YouTube Shorts, masing-masing
      dengan caption, hashtag, dan judul yang ditulis khusus untuk platform itu.
 
    - satu gambar 1200x675 (foto stok Pixabay yang relevan + judul dan logo Rutinvestasi) untuk
-     artikel, thread X, Threads, dan Facebook.
+     artikel, thread X, Threads, Instagram, dan Facebook. Selama video mati, TikTok dan YouTube dilewati.
 
    Gaya bahasanya natural seperti orang ngobrol dan berangkat dari keresahan pembaca.
    Threads, Instagram, Facebook, dan YouTube hanya ikut dibuat bila akunnya sudah login.

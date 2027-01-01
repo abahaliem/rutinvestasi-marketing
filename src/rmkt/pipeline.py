@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 CHANNEL_LABEL = {
     "article": "Artikel", "x_thread": "Thread X", "tiktok": "Video TikTok", "threads": "Threads malam",
     "threads_pagi": "Threads pagi", "threads_siang": "Threads siang",
-    "instagram": "Reels Instagram", "facebook": "Post Facebook", "youtube": "YouTube Shorts",
+    "instagram": "Post Instagram", "facebook": "Post Facebook", "youtube": "YouTube Shorts",
 }
 
 
@@ -177,10 +177,16 @@ def publish_one(db: DB, row) -> str:
         if ch in ("facebook", "youtube"):  # link di caption Instagram tidak bisa diklik
             payload = {**payload, "caption": tag_caption(payload["caption"], ch, day)}
         caption = video_caption(payload)
-        if ch == "facebook" and payload.get("format", "image") == "image":
+        if ch in ("instagram", "facebook") and payload.get("format", "image") == "image":
             img = _image_or_none(db, day)
-            if img:
+            if not img:
+                raise RuntimeError(f"gambar harian {day} tidak tersedia")
+            if ch == "facebook":
                 return FacebookClient(db).publish_photo(img, caption)
+            image_url = public_url(db, day)
+            if not image_url:
+                raise RuntimeError("gambar Instagram butuh DASHBOARD_PUBLIC_URL https")
+            return InstagramClient(db).publish_photo(image_url, caption, alt=img["alt"])
         path = ensure_video(db, day)
         if ch == "instagram":
             return InstagramClient(db).publish_reel(path, caption)

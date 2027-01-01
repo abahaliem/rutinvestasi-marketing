@@ -57,8 +57,10 @@ server; lihat README.md.
 - Threads terbit 3 kali sehari: `threads_pagi` dan `threads_siang` (satu postingan pendek tanpa gambar,
   `generator.generate_threads_extra`) serta `threads` malam dari paket harian. Topik tambahan tidak
   ditandai di `used_topics`, supaya jatah topik artikel tidak habis.
+- Video dimatikan dulu atas permintaan pemilik (`VIDEO_ENABLED=false`): tanpa skrip dan render video,
+  Instagram dan Facebook memakai gambar harian, TikTok dan YouTube dilewati (`generator.active_channels`).
 - Satu gambar per hari (`src/rmkt/content/image.py`): foto Pixabay + kartu brand 1200x675, dipakai
-  artikel, X, Threads, dan Facebook. Teks di gambar ikut diperiksa guardrails.
+  artikel, X, Threads, Instagram, dan Facebook. Teks di gambar ikut diperiksa guardrails.
 
 ## Brand visual
 

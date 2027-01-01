@@ -135,6 +135,7 @@ def create_app(db: DB | None = None) -> FastAPI:
         if with_payload:
             d["payload"] = json.loads(r["payload"])
             d["has_video"] = r["channel"] in VIDEO_CHANNELS and pipeline.video_path(r["day"]).exists()
+            d["video_enabled"] = get_settings().video_enabled
             d["has_image"] = (r["channel"] in generator.IMAGE_CHANNELS
                               and content_image.image_path(r["day"]).exists())
             meta = content_image.load_brief(db, r["day"]) if r["channel"] in generator.IMAGE_CHANNELS else None
@@ -545,6 +546,7 @@ def create_app(db: DB | None = None) -> FastAPI:
             "x_max_replies_per_day": s.x_max_replies_per_day,
             "comment_autoreply": s.comment_autoreply,
             "comment_max_replies_per_day": s.comment_max_replies_per_day,
+            "video_enabled": s.video_enabled,
             "tiktok_privacy_level": s.tiktok_privacy_level,
             "youtube_privacy_status": s.youtube_privacy_status,
             "threads_configured": bool(s.threads_app_id and s.threads_app_secret),
