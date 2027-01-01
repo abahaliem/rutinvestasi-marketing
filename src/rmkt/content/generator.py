@@ -47,7 +47,7 @@ class TikTokScript(BaseModel):
 
 
 class VideoCopy(BaseModel):
-    caption: str = Field(description="Caption untuk video yang sama, gaya khas platform ini")
+    caption: str = Field(description="Caption pendamping gambar atau video hari ini, gaya khas platform ini")
     hashtags: list[str] = Field(description="Hashtag tanpa tanda #")
 
 
@@ -76,7 +76,7 @@ class ContentPack(BaseModel):
                                            "Threads hari ini, tiap post maks 450 karakter, "
                                            "lebih santai dan mengajak diskusi, bukan salinan thread X")
     tiktok: TikTokScript
-    instagram: VideoCopy = Field(description="Reels: caption 2-4 kalimat + ajakan simpan/bagikan, 8-12 hashtag")
+    instagram: VideoCopy = Field(description="Instagram: caption 2-4 kalimat + ajakan simpan/bagikan, 8-12 hashtag")
     facebook: VideoCopy = Field(description="Page: caption 3-5 kalimat bercerita + pertanyaan ke pembaca, "
                                             "1-3 hashtag")
     youtube: YouTubeCopy
@@ -160,10 +160,10 @@ Format:
   akhiri dengan pertanyaan yang mengajak orang membalas. Ikuti "Format Threads hari ini" di
   permintaan. Tanpa hashtag (topik dipasang otomatis).
 - TikTok: hook kuat, satu ide per adegan, ditutup ajakan follow.
-- Gambar: satu gambar dipakai bersama artikel, thread X, Threads, dan Facebook. Tulis judul gambar
+- Gambar: satu gambar dipakai bersama artikel, thread X, Threads, Instagram, dan Facebook. Tulis judul gambar
   dari keresahan yang sama dengan pembuka thread, dan kata kunci foto yang menggambarkan suasananya.
-- Video yang sama juga terbit di Instagram Reels, Facebook Page, dan YouTube Shorts. Tulis teks
-  pendamping khusus untuk tiap platform sesuai kebiasaan penggunanya:
+- Instagram, Facebook Page, dan YouTube: tulis teks pendamping khusus sesuai kebiasaan penggunanya.
+  Caption harus bisa dipahami sendiri; jangan menulis "di video ini":
   - Instagram: caption ringkas, ajak simpan/bagikan, hashtag lebih banyak (8-12).
   - Facebook: caption bercerita yang lebih panjang, tutup dengan pertanyaan, hashtag sedikit (1-3).
   - YouTube: judul yang dicari orang (SEO), deskripsi dengan kata kunci di awal, 3-5 hashtag.
@@ -194,6 +194,7 @@ def build_prompt(pillar: str, topic: str, headlines: str, insight: str = "", seo
 
 BASE_CHANNELS = ("article", "x_thread", "tiktok")
 VIDEO_CHANNELS = ("instagram", "facebook", "youtube")
+VIDEO_ONLY_CHANNELS = ("tiktok", "youtube")
 EXTRA_CHANNELS = ("threads", *VIDEO_CHANNELS)
 CHANNELS = BASE_CHANNELS + EXTRA_CHANNELS
 # Postingan pendek tambahan di Threads. Bukan bagian paket harian: topiknya sendiri, dibuat satu panggilan AI kecil.
@@ -201,7 +202,7 @@ THREADS_EXTRA = ("threads_pagi", "threads_siang")
 THREADS_CHANNELS = ("threads", *THREADS_EXTRA)
 ALL_CHANNELS = CHANNELS + THREADS_EXTRA
 # Kanal yang menyertakan gambar harian saat terbit.
-IMAGE_CHANNELS = ("article", "x_thread", "threads", "facebook")
+IMAGE_CHANNELS = ("article", "x_thread", "threads", "instagram", "facebook")
 THREADS_LIMIT = 500
 # Kanal -> akun yang harus login. Artikel ke website tidak butuh login sosmed.
 CHANNEL_PLATFORM = {"x_thread": "x", "tiktok": "tiktok", "threads": "threads",
@@ -212,10 +213,13 @@ CHANNEL_PLATFORM = {"x_thread": "x", "tiktok": "tiktok", "threads": "threads",
 def active_channels(db: DB) -> list[str]:
     """Kanal yang disimpan hari ini: artikel + sosmed yang sudah login.
 
-    Skrip TikTok juga disimpan bila Instagram/Facebook/YouTube login, karena videonya dirender dari skrip itu.
+    Video aktif (VIDEO_ENABLED): skrip TikTok juga disimpan bila Instagram/Facebook/YouTube login, karena
+    videonya dirender dari skrip itu. Video mati: kanal yang hanya menerima video dilewati.
     """
     logged = {ch for ch, platform in CHANNEL_PLATFORM.items() if db.load_token(platform)}
-    if logged & set(VIDEO_CHANNELS):
+    if not get_settings().video_enabled:
+        logged -= set(VIDEO_ONLY_CHANNELS)
+    elif logged & set(VIDEO_CHANNELS):
         logged.add("tiktok")
     return [ch for ch in CHANNELS if ch == "article" or ch in logged]
 YOUTUBE_TITLE_LIMIT = 100
@@ -329,7 +333,8 @@ def pack_payloads(pack: BaseModel) -> dict[str, dict]:
     if "threads" in has:
         out["threads"] = {"posts": pack.threads}
     if "instagram" in has:
-        out["instagram"] = pack.instagram.model_dump()
+        out["instagram"] = {**pack.instagram.model_dump(),
+                            "format": "video" if get_settings().video_enabled else "image"}
     if "facebook" in has:
         out["facebook"] = {**pack.facebook.model_dump(), "format": "image"}
     if "youtube" in has:

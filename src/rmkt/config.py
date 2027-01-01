@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     website_publish_url: str = ""
     website_publish_token: str = ""
 
+    # False: tanpa skrip dan render video. Instagram dan Facebook memakai gambar harian; TikTok dan YouTube dilewati.
+    video_enabled: bool = False
     tts_voice: str = "id-ID-GadisNeural"
 
     # Foto stok untuk gambar konten (gratis: https://pixabay.com/api/docs/). Kosong = latar brand polos.

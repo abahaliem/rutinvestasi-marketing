@@ -1,7 +1,8 @@
 """Publikasi lewat API resmi Meta: Threads (thread teks), Instagram Reels, dan Facebook Page video.
 
 - Threads: post pertama terbit, post berikutnya dibalas berantai ke post sebelumnya.
-- Instagram: Reels diunggah langsung dari file lokal (resumable upload), tanpa perlu URL publik.
+- Instagram: gambar lewat URL publik (JPEG, rasio 4:5 sampai 1.91:1), atau Reels yang diunggah langsung
+  dari file lokal (resumable upload).
 - Facebook: video diunggah ke Page lewat endpoint /videos.
 """
 from __future__ import annotations
@@ -84,6 +85,17 @@ class InstagramClient:
     def __init__(self, db: DB):
         self.db = db
 
+    def publish_photo(self, image_url: str, caption: str, alt: str = "", timeout_s: int = 300) -> str:
+        """Post satu gambar. Server Meta mengambil gambarnya dari `image_url` (harus publik)."""
+        tok = instagram_token(self.db)
+        g, auth = meta_graph(), {"Authorization": f"OAuth {tok['access_token']}"}
+        data = {"image_url": image_url, "caption": caption[:2200]}
+        if alt:
+            data["alt_text"] = alt[:1000]
+        container = _check(httpx.post(f"{g}/{tok['user_id']}/media", headers=auth, data=data, timeout=60),
+                           "Instagram buat container")["id"]
+        return self._publish(container, tok["user_id"], auth, timeout_s, wait=5)
+
     def publish_reel(self, video: Path, caption: str, timeout_s: int = 900) -> str:
         tok = instagram_token(self.db)
         g, ig, at = meta_graph(), tok["user_id"], tok["access_token"]
@@ -101,7 +113,11 @@ class InstagramClient:
                         content=video.read_bytes(), timeout=600)
         if up.status_code >= 400:
             raise RuntimeError(f"Instagram unggah video gagal: {up.text[:300]}")
+        return self._publish(container, ig, auth, timeout_s, wait=10)
 
+    def _publish(self, container: str, ig: str, auth: dict, timeout_s: int, wait: int) -> str:
+        """Tunggu Meta selesai memproses container, lalu terbitkan."""
+        g = meta_graph()
         deadline = time.time() + timeout_s
         while time.time() < deadline:
             st = _check(httpx.get(f"{g}/{container}", headers=auth,
@@ -110,8 +126,8 @@ class InstagramClient:
             if code == "FINISHED":
                 break
             if code in ("ERROR", "EXPIRED"):
-                raise RuntimeError(f"Instagram gagal memproses video: {st.get('status')}")
-            time.sleep(10)
+                raise RuntimeError(f"Instagram gagal memproses media: {st.get('status')}")
+            time.sleep(wait)
         else:
             raise TimeoutError(f"Instagram belum selesai memproses container {container}")
 

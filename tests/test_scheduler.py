@@ -128,6 +128,16 @@ def test_x_lead_search_skipped_without_x_login(db, monkeypatch):
     hunter.scan_search(db)
 
 
+@pytest.fixture
+def video_on(db, monkeypatch):
+    from rmkt.config import get_settings
+
+    monkeypatch.setenv("VIDEO_ENABLED", "true")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.mark.parametrize("tokens, expected", [
     ([], {"article"}),
     (["x"], {"article", "x_thread"}),
@@ -135,7 +145,7 @@ def test_x_lead_search_skipped_without_x_login(db, monkeypatch):
     (["youtube"], {"article", "tiktok", "youtube"}),     # skrip video tetap dibuat untuk YouTube
     (["threads", "facebook"], {"article", "threads", "facebook", "tiktok"}),
 ])
-def test_content_channels_follow_logins(db, tokens, expected):
+def test_content_channels_follow_logins(db, video_on, tokens, expected):
     from rmkt.content import generator
 
     for t in tokens:
@@ -167,7 +177,7 @@ def test_pack_model_without_social_login_is_article_only():
     assert set(generator.pack_model(["article"]).model_fields) == {"image", "article"}
 
 
-def test_pack_model_follows_active_channels(db):
+def test_pack_model_follows_active_channels(db, video_on):
     from rmkt.content import generator
 
     db.save_token("youtube", {"access_token": "a"})

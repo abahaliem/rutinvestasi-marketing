@@ -64,7 +64,7 @@ export interface ContentRow {
 }
 export interface ImageMeta { headline: string; highlight: string; alt_text: string; credit: string }
 export interface ContentDetail extends ContentRow {
-  payload: any; has_video: boolean; has_image: boolean; image: ImageMeta | null
+  payload: any; has_video: boolean; video_enabled: boolean; has_image: boolean; image: ImageMeta | null
 }
 
 export interface Lead {
@@ -106,7 +106,7 @@ export interface Job { state: 'running' | 'done' | 'failed'; started_at: string;
 export const CHANNEL_LABEL: Record<Channel, string> = {
   article: 'Artikel', x_thread: 'Thread X', tiktok: 'Video TikTok', threads: 'Threads malam',
   threads_pagi: 'Threads pagi', threads_siang: 'Threads siang',
-  instagram: 'Reels Instagram', facebook: 'Post Facebook', youtube: 'YouTube Shorts',
+  instagram: 'Post Instagram', facebook: 'Post Facebook', youtube: 'YouTube Shorts',
 }
 
 export const PLATFORM_LABEL: Record<Platform, string> = {

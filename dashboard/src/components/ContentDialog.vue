@@ -27,10 +27,13 @@ const setTags = (e: Event) => {
   draft.value.hashtags = (e.target as HTMLInputElement).value.split(/\s+/).map((h: string) => h.replace(/^#/, '')).filter(Boolean)
 }
 
+// Instagram dan Facebook bisa terbit sebagai foto (gambar harian) atau video.
+const canBeImage = (ch: string) => ch === 'instagram' || ch === 'facebook'
+
 async function load() {
   item.value = await api.get<ContentDetail>(`/content/${props.id}`)
   // salinan biasa: structuredClone gagal pada proxy reaktif Vue
-  if (item.value.channel === 'facebook' && !item.value.payload.format) item.value.payload.format = 'image'
+  if (canBeImage(item.value.channel) && !item.value.payload.format) item.value.payload.format = 'image'
   draft.value = JSON.parse(JSON.stringify(item.value.payload))
   if (item.value.has_image && !imageUrl.value) {
     try { imageUrl.value = await api.blobUrl(`/content/${props.id}/image`) } catch { imageUrl.value = '' }
@@ -72,9 +75,8 @@ onUnmounted(() => {
   if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
   if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
 })
-// Facebook bisa terbit sebagai foto (gambar harian) atau video.
-const fbAsImage = computed(() => item.value?.channel === 'facebook' && (draft.value?.format ?? 'image') === 'image')
-const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'].includes(item.value.channel) || fbAsImage.value)
+const asImage = computed(() => !!item.value && canBeImage(item.value.channel) && (draft.value?.format ?? 'image') === 'image')
+const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'].includes(item.value.channel) || asImage.value)
 </script>
 
 <template>
@@ -155,14 +157,14 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
             @change="setTags" /></div>
       </template>
 
-      <!-- Instagram Reels / Facebook / YouTube Shorts: video sama dengan TikTok -->
+      <!-- Instagram / Facebook (foto atau video) dan YouTube Shorts: video sama dengan TikTok -->
       <template v-else>
-        <div v-if="item.channel === 'facebook'" class="field"><label for="v-format">Terbit sebagai</label>
+        <div v-if="canBeImage(item.channel)" class="field"><label for="v-format">Terbit sebagai</label>
           <select id="v-format" v-model="draft.format" class="input" :disabled="!editable">
             <option value="image">Foto (gambar harian)</option>
-            <option value="video">Video</option>
+            <option value="video" :disabled="!item.video_enabled">Video{{ item.video_enabled ? '' : ' (dimatikan)' }}</option>
           </select></div>
-        <template v-if="!fbAsImage">
+        <template v-if="!asImage">
           <video v-if="videoUrl" :src="videoUrl" controls playsinline class="video" />
           <p class="muted">Video sama dengan Video TikTok hari ini. Ubah narasi atau teks layar di konten TikTok.</p>
         </template>
