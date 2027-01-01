@@ -148,7 +148,8 @@ def _number(term: str) -> float:
 def math_issues(md: str) -> list[str]:
     """Hitungan Rupiah yang hasilnya salah. Rumus yang tidak bisa dibaca pasti dilewati, bukan ditebak."""
     issues = []
-    for line in md.replace("**", "").splitlines():
+    text = re.sub(r"(?<=\d) persen\b", "%", md.replace("**", ""))  # "20 persen" sama dengan "20%"
+    for line in text.splitlines():
         for m in _EQUATION.finditer(line):
             # Potongan dari rumus yang lebih panjang (ada operator di kiri/kanan) tidak dinilai.
             if re.search(rf"\S{_OP}$", line[:m.start()]) or re.match(_OP, line[m.end():]):
