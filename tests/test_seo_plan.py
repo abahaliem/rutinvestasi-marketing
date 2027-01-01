@@ -47,6 +47,7 @@ def test_keyword_stuffing_is_noted():
     "Rp. 1.000.000 + Rp. 50.000 + Rp. 5.000 = Rp. 1.055.000",
     "Rp. 1.000.000 x 5,5% = Rp. 55.000", "Rp. 100.000 / 3 = Rp. 33.333",
     "Rp. 1.000.000 x 6% / 12 = Rp. 5.000", "Rp. 10.000 + Rp. 5.000 x 2 = Rp. 20.000",
+    "Rp. 1.700.000 / Rp. 8.500.000 = 20 persen", "Rp. 1.000.000 x 5 persen = Rp. 50.000",
 ])
 def test_correct_math_passes(text):
     assert seo.math_issues(text) == []
@@ -54,7 +55,7 @@ def test_correct_math_passes(text):
 
 @pytest.mark.parametrize("text", [
     "Rp. 500.000 x 12 = Rp. 5.000.000", "Rp. 1.000.000 x 5% = Rp. 500.000",
-    "**Rp. 10.000.000 - Rp. 2.500.000 = Rp. 8.500.000**",
+    "**Rp. 10.000.000 - Rp. 2.500.000 = Rp. 8.500.000**", "Rp. 1.700.000 / Rp. 8.500.000 = 30 persen",
 ])
 def test_wrong_math_blocks(text):
     issues = check(markdown=md() + f"\n\nContoh: {text}")
