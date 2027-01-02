@@ -99,11 +99,12 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
       <p v-if="item.error" class="issues">Error terakhir: {{ item.error }}</p>
       <p v-if="item.external_id" class="muted">ID/URL terbit: {{ item.external_id }}</p>
 
-      <figure v-if="showImage" class="cover">
+      <figure v-if="showImage" class="cover" :class="{ portrait: item.channel === 'instagram' }">
         <img v-if="imageUrl" :src="imageUrl" :alt="item.image?.alt_text || ''" />
         <p v-else class="muted">Gambar dibuat otomatis saat konten dibuat.</p>
         <figcaption v-if="item.image" class="muted">
-          Gambar dipakai bersama artikel, X, Threads, dan Facebook.
+          <template v-if="item.channel === 'instagram'">Versi tegak khusus Instagram.</template>
+          <template v-else>Gambar dipakai bersama artikel, X, Threads, dan Facebook.</template>
           <span v-if="item.image.alt_text"> Teks alternatif: {{ item.image.alt_text }}</span>
           <span v-if="item.image.credit"> · {{ item.image.credit }}</span>
         </figcaption>
@@ -199,6 +200,7 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
 .scene legend { padding: 0 6px; font-weight: 500; }
 .cover { margin: 0; display: grid; gap: 8px; }
 .cover img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); }
+.cover.portrait img { aspect-ratio: auto; max-width: 360px; }
 .cover figcaption { font-size: 12px; }
 .video { width: min(260px, 100%); aspect-ratio: 9 / 16; border-radius: 12px; background: #000; justify-self: center; }
 </style>

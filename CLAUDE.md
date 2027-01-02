@@ -60,7 +60,8 @@ server; lihat README.md.
 - Video dimatikan dulu atas permintaan pemilik (`VIDEO_ENABLED=false`): tanpa skrip dan render video,
   Instagram dan Facebook memakai gambar harian, TikTok dan YouTube dilewati (`generator.active_channels`).
 - Satu gambar per hari (`src/rmkt/content/image.py`): foto Pixabay + kartu brand 1200x675, dipakai
-  artikel, X, Threads, Instagram, dan Facebook. Teks di gambar ikut diperiksa guardrails.
+  artikel, X, Threads, dan Facebook; Instagram memakai versi tegak 1080x1350 dari brief yang sama, karena
+  grid profil (3:4) memotong judul di gambar melebar. Teks di gambar ikut diperiksa guardrails.
 
 ## Brand visual
 
