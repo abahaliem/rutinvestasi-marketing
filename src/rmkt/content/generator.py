@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, create_model
 from .. import guardrails, llm
 from ..config import get_settings
 from ..db import DB
+from ..video.photos import Theme
 from . import editor, news, seo, seo_plan, topics, trends
 
 log = logging.getLogger(__name__)
@@ -36,12 +37,15 @@ class Article(BaseModel):
 
 class Scene(BaseModel):
     narration: str = Field(description="Kalimat yang diucapkan pengisi suara, 1-2 kalimat pendek")
-    on_screen_text: str = Field(description="Teks besar di layar, maks 8 kata")
+    on_screen_text: str = Field(description="Teks besar di layar, maks 6 kata, melengkapi narasi (bukan salinan)")
+    photo_theme: Theme = Field(default="uang", description="Tema foto latar yang paling cocok dengan narasi, "
+                                                          "usahakan berbeda tiap adegan")
 
 
 class TikTokScript(BaseModel):
-    hook: str = Field(description="Kalimat pembuka 2 detik pertama yang bikin berhenti scroll")
-    scenes: list[Scene] = Field(description="5-8 adegan, total durasi bicara 35-55 detik")
+    hook: str = Field(description="Satu kalimat pembuka maks 10 kata yang bikin berhenti scroll")
+    scenes: list[Scene] = Field(description="4-6 adegan. Hook + semua narasi maks 85 kata supaya di bawah 55 detik; "
+                                            "angka Rupiah panjang dibacakan, jadi pakai maks 3 nominal")
     caption: str = Field(description="Caption TikTok maks 150 karakter")
     hashtags: list[str] = Field(description="4-6 hashtag tanpa tanda #")
 
@@ -159,7 +163,8 @@ Format:
 - Threads: bukan salinan thread X. Lebih santai dan personal, boleh lebih panjang per post,
   akhiri dengan pertanyaan yang mengajak orang membalas. Ikuti "Format Threads hari ini" di
   permintaan. Tanpa hashtag (topik dipasang otomatis).
-- TikTok: hook kuat, satu ide per adegan, ditutup ajakan follow.
+- TikTok: hook kuat, satu ide per adegan, kalimat narasi pendek, ditutup ajakan follow. Nominal selalu angka
+  penuh; jangan menulis "ratusan juta" atau sejenisnya. Contoh hitungan harus menyebut hasil akhirnya.
 - Gambar: satu gambar dipakai bersama artikel, thread X, Threads, Instagram, dan Facebook. Tulis judul gambar
   dari keresahan yang sama dengan pembuka thread, dan kata kunci foto yang menggambarkan suasananya.
 - Instagram, Facebook Page, dan YouTube: tulis teks pendamping khusus sesuai kebiasaan penggunanya.
@@ -268,6 +273,33 @@ def seo_history(db: DB, day: str) -> tuple[set[str], set[str]]:
     return used, slugs
 
 
+# Kecepatan bicara suara video, diukur dari video contoh (kata yang terdengar per detik).
+WORDS_PER_SECOND = 2.15
+VIDEO_MAX_SECONDS = 55
+VIDEO_TOO_LONG = "narasi video terlalu panjang"
+_NUMBER = re.compile(r"\d[\d.]*")
+_VAGUE_MONEY = re.compile(r"\b(?:belasan|puluhan|ratusan|ribuan|beberapa|se)\s*(?:juta|miliar|milyar|triliun)\b", re.IGNORECASE)
+
+
+def spoken_words(text: str) -> int:
+    """Jumlah kata yang terdengar: "Rp. 72.000.000" dibaca "tujuh puluh dua juta rupiah" (5 kata)."""
+    def number(m: re.Match) -> str:
+        digits = m.group(0).replace(".", "")
+        groups = [digits[max(0, i - 3):i] for i in range(len(digits), 0, -3)]
+        words = 0
+        for scale, g in enumerate(groups):
+            g = g.zfill(3)
+            n = 2 * (g[0] != "0") + 2 * (g[1] != "0") + (g[2] != "0" and g[1] != "1")
+            words += n + (1 if n and scale else 0)
+        return " ".join(["angka"] * max(words, 1)) + " "
+    return len(re.findall(r"\w+", _NUMBER.sub(number, text)))
+
+
+def video_seconds(script: dict) -> float:
+    narration = [script["hook"], *(sc["narration"] for sc in script["scenes"])]
+    return sum(spoken_words(n) for n in narration) / WORDS_PER_SECOND + 0.4 * len(narration)
+
+
 def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] = (),
                   blog_slugs: Iterable[str] = ()) -> list[str]:
     """Periksa satu kanal (dipakai juga saat konten diedit dari dashboard)."""
@@ -291,6 +323,10 @@ def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] =
         issues = guardrails.check_content(text)
         if not scenes:
             issues.append("skrip tanpa adegan")
+        issues += [f"nominal tidak jelas: '{m.group(0)}' (tulis angka penuh atau hilangkan)"
+                   for m in _VAGUE_MONEY.finditer(text)]
+        if (seconds := video_seconds(payload)) > VIDEO_MAX_SECONDS:
+            issues.append(f"{VIDEO_TOO_LONG}: sekitar {seconds:.0f} detik (maks {VIDEO_MAX_SECONDS}); ringkas narasinya")
         return issues
     if channel in THREADS_CHANNELS:
         posts = payload["posts"]
@@ -377,8 +413,8 @@ def check_pack(pack: BaseModel, channels: tuple[str, ...] | list[str] = CHANNELS
 
 
 def blocking_issues(issues: list[str]) -> list[str]:
-    """Masalah yang menahan penerbitan. Kekurangan SEO kecil hanya dicatat."""
-    return [i for i in issues if not seo.is_minor(i)]
+    """Masalah yang menahan penerbitan. Kekurangan SEO kecil dan video kepanjangan hanya dicatat."""
+    return [i for i in issues if not seo.is_minor(i) and not i.startswith(VIDEO_TOO_LONG)]
 
 
 # Kanal -> field ContentPack. Masalah teks gambar ditempel ke kanal artikel dengan awalan "gambar: ".
