@@ -60,6 +60,9 @@ server; lihat README.md.
   ditandai di `used_topics`, supaya jatah topik artikel tidak habis.
 - Video dimatikan dulu atas permintaan pemilik (`VIDEO_ENABLED=false`): tanpa skrip dan render video,
   Instagram dan Facebook memakai gambar harian, TikTok dan YouTube dilewati (`generator.active_channels`).
+  Naskah video (`generator.check_channel`): narasi di atas 55 detik hanya memicu tulis ulang, nominal samar
+  ("ratusan juta") menahan video. Teks mengikuti waktu kata dari edge-tts; foto latar hanya
+  dari daftar yang sudah diperiksa (`video/photos.py`), AI cukup memilih temanya.
 - Satu gambar per hari (`src/rmkt/content/image.py`): foto Pixabay + kartu brand 1200x675, dipakai
   artikel, X, Threads, dan Facebook; Instagram memakai versi tegak 1080x1350 dari brief yang sama, karena
   grid profil (3:4) memotong judul di gambar melebar. Teks di gambar ikut diperiksa guardrails.
