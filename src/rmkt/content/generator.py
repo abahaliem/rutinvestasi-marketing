@@ -18,6 +18,8 @@ from pydantic import BaseModel, Field, create_model
 from .. import guardrails, llm
 from ..config import get_settings
 from ..db import DB
+from ..video import mood as video_mood
+from ..video.mood import Mood
 from ..video.photos import Theme
 from . import editor, news, seo, seo_plan, topics, trends
 
@@ -43,6 +45,9 @@ class Scene(BaseModel):
 
 
 class TikTokScript(BaseModel):
+    mood: Mood = Field(default=video_mood.DEFAULT, description=(
+        "Suasana video, menentukan musik dan gaya suara. serius: risiko, kerugian, penipuan, utang. "
+        "semangat: ajakan mulai, target, kebiasaan baru. tenang: penjelasan, menabung, dana darurat"))
     hook: str = Field(description="Satu kalimat pembuka maks 10 kata yang bikin berhenti scroll")
     scenes: list[Scene] = Field(description="4-6 adegan. Hook + semua narasi maks 85 kata supaya di bawah 55 detik; "
                                             "angka Rupiah panjang dibacakan, jadi pakai maks 3 nominal")
@@ -273,8 +278,8 @@ def seo_history(db: DB, day: str) -> tuple[set[str], set[str]]:
     return used, slugs
 
 
-# Kecepatan bicara suara video, diukur dari video contoh (kata yang terdengar per detik).
-WORDS_PER_SECOND = 2.15
+# Kecepatan bicara suara video pada tempo normal, diukur dari video contoh (kata yang terdengar per detik).
+WORDS_PER_SECOND = 1.95
 VIDEO_MAX_SECONDS = 55
 VIDEO_TOO_LONG = "narasi video terlalu panjang"
 _NUMBER = re.compile(r"\d[\d.]*")
@@ -297,7 +302,8 @@ def spoken_words(text: str) -> int:
 
 def video_seconds(script: dict) -> float:
     narration = [script["hook"], *(sc["narration"] for sc in script["scenes"])]
-    return sum(spoken_words(n) for n in narration) / WORDS_PER_SECOND + 0.4 * len(narration)
+    speed = WORDS_PER_SECOND * (1 + video_mood.STYLE[video_mood.of(script)][0] / 100)
+    return sum(spoken_words(n) for n in narration) / speed + 0.4 * len(narration)
 
 
 def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] = (),

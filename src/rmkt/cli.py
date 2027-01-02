@@ -1,4 +1,4 @@
-"""Perintah: rmkt <run|auth|generate|publish|scan|status|dashboard|brand|video>."""
+"""Perintah: rmkt <run|auth|generate|publish|scan|status|dashboard|brand|musik|video>."""
 from __future__ import annotations
 
 import argparse
@@ -29,6 +29,7 @@ def main(argv: list[str] | None = None) -> None:
     dsh.add_argument("--host", default="127.0.0.1")
     dsh.add_argument("--port", type=int, default=8081)
     sub.add_parser("brand", help="unduh/cek aset brand (warna, logo, font Poppins)")
+    sub.add_parser("musik", help="unduh lagu latar video (FreePD, CC0)")
     v = sub.add_parser("video", help="render ulang video dari konten tiktok")
     v.add_argument("--day", type=date.fromisoformat)
     args = p.parse_args(argv)
@@ -72,16 +73,23 @@ def main(argv: list[str] | None = None) -> None:
         print(f"logo: {b.logo_png or 'TIDAK ADA'}")
         for w in ("regular", "medium", "semibold", "bold"):
             print(f"font {w}: {b.font(w)}")
+    elif args.cmd == "musik":
+        from .video import mood, music
+        failed = music.sync()
+        for name in mood.MOODS:
+            print(f"{name}: {len(music.tracks(name))} lagu")
+        if failed:
+            raise SystemExit(f"gagal: {', '.join(failed)}. Jalankan lagi untuk mencoba ulang.")
     elif args.cmd == "video":
         from .pipeline import today, video_path
-        from .video.render import render_video
+        from .video.render import render_day
         day = (args.day or today()).isoformat()
         rows = [r for r in db.content_for_day(day) if r["channel"] == "tiktok"]
         if not rows:
             raise SystemExit("tidak ada konten tiktok untuk hari itu")
         out = video_path(day)
         out.parent.mkdir(parents=True, exist_ok=True)
-        print(render_video(json.loads(rows[0]["payload"]), out))
+        print(render_day(json.loads(rows[0]["payload"]), day, out))
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ from .publish.oauth import NotLoggedIn
 from .publish.tiktok import TikTokClient
 from .publish.x import XClient
 from .publish.youtube import YouTubeClient
-from .video.render import render_video
+from .video.render import render_day
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def run_generate(db: DB, day: date | None = None) -> None:
             try:
                 p = video_path(r["day"])
                 p.parent.mkdir(parents=True, exist_ok=True)
-                render_video(json.loads(r["payload"]), p)
+                render_day(json.loads(r["payload"]), r["day"], p)
             except Exception as e:
                 log.exception("render video gagal")
                 db.update_content(r["id"], status="failed", error=f"render: {e}")
@@ -232,7 +232,7 @@ def ensure_video(db: DB, day: str) -> Path:
     if not rows:
         raise RuntimeError(f"tidak ada skrip video untuk {day}")
     path.parent.mkdir(parents=True, exist_ok=True)  # mis. konten diblokir lalu disetujui manual
-    render_video(json.loads(rows[0]["payload"]), path)
+    render_day(json.loads(rows[0]["payload"]), day, path)
     return path
 
 

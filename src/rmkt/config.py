@@ -90,7 +90,7 @@ class Settings(BaseSettings):
 
     # False: tanpa skrip dan render video. Instagram dan Facebook memakai gambar harian; TikTok dan YouTube dilewati.
     video_enabled: bool = False
-    tts_voice: str = "id-ID-GadisNeural"
+    tts_voice: str = "id-ID-GadisNeural,id-ID-ArdiNeural"  # bergantian, dipisah koma
 
     # Foto stok untuk gambar konten (gratis: https://pixabay.com/api/docs/). Kosong = latar brand polos.
     pixabay_api_key: str = ""
