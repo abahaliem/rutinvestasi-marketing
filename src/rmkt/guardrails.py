@@ -50,6 +50,9 @@ _AUDIENCE_CLAIMS = re.compile(
 X_LIMIT = 280
 X_URL_LEN = 23
 _URL = re.compile(r"https?://[^\s)]+")
+# Alamat situs, dengan atau tanpa https://: "ojk.go.id", "www.contoh.org", "rutinvestasi.com/ig"
+_SITE = re.compile(r"https?://\S+|\bwww\.\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|id|io|app|ly|info|xyz|site|link)\b",
+                   re.IGNORECASE)
 
 
 def format_rupiah(amount: int | float) -> str:
@@ -86,6 +89,12 @@ def check_text(text: str) -> list[str]:
         if m:
             issues.append(f"terdengar seperti ajakan/janji investasi: '{m.group(0)}'")
     return issues
+
+
+def check_no_links(text: str) -> list[str]:
+    """Balasan YouTube tidak memuat alamat situs: balasan seperti itu pernah hilang setelah terkirim."""
+    m = _SITE.search(text)
+    return [f"alamat situs: '{m.group(0)}' (sebut namanya saja, mis. 'kontak OJK 157')"] if m else []
 
 
 def check_content(text: str) -> list[str]:

@@ -104,6 +104,8 @@ def main() -> None:
                   coalesce=True, max_instances=1)
     sched.add_job(_safe(db, "comments", comments.scan_comments, db), "interval", minutes=15, id="comments",
                   coalesce=True, max_instances=1)
+    sched.add_job(_safe(db, "antrean_youtube", hunter.send_queued, db), "interval", minutes=1, id="antrean_youtube",
+                  coalesce=True, max_instances=1)
     sched.add_job(_safe(db, "lead_search", search.scan_all, db), "interval", hours=2, id="lead_search",
                   coalesce=True, max_instances=1)
 

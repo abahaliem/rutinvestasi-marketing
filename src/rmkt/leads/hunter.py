@@ -23,10 +23,14 @@ from .. import guardrails, llm
 from ..config import ai_settings, get_settings
 from ..db import DB
 from ..notify import telegram
+from ..publish.oauth import NotLoggedIn
 from ..publish.x import XClient
 from ..tracking import tag_reply
 
 log = logging.getLogger(__name__)
+
+# Jeda antar balasan kita di video orang lain. Banyak balasan beruntun terlihat seperti spam.
+YOUTUBE_GAP_MINUTES = 5
 
 SEARCH_QUERIES = [
     '("catat investasi" OR "nyatet investasi" OR "mencatat investasi") lang:id -is:retweet',
@@ -99,6 +103,9 @@ def draft_reply(author: str, text: str, kind: str) -> Reply:
                       "resmi kita yang menambah nilai untuk pembahasan itu (tips konkret atau sudut pandang "
                       "tambahan). Jangan promosi, jangan menyebut Rutinvestasi kecuali sangat relevan.",
     }.get(kind, "Orang ini tidak menyapa akun kita; balasan harus benar-benar membantu dan sopan.")
+    if kind != "mention":
+        ctx += (" Jangan menulis alamat situs atau tautan apa pun; cukup sebut namanya, "
+                "misalnya \"kontak OJK 157\".")
     return llm.generate(_reply_system(), f"{ctx}\n\nPost dari @{author}:\n{text}", Reply,
                         effort="medium", max_tokens=2048)
 
@@ -139,7 +146,56 @@ def draft_issues(platform: str, text: str | None) -> list[str]:
     """Pelanggaran guardrails di draft. Draft bermasalah harus diedit dulu sebelum bisa dikirim."""
     if not (text or "").strip():
         return ["draft kosong"]
-    return guardrails.check_text(text) + (guardrails.check_x_posts([text]) if platform == "x" else [])
+    issues = guardrails.check_text(text)
+    if platform == "x":
+        issues += guardrails.check_x_posts([text])
+    elif platform == "youtube":
+        issues += guardrails.check_no_links(text)
+    return issues
+
+
+# ------------------------------------------------------------ antrean balasan YouTube
+
+def _gap_left(db: DB) -> timedelta:
+    """Sisa jeda sebelum balasan YouTube berikutnya boleh dikirim."""
+    last = db.last_youtube_outreach()
+    if not last:
+        return timedelta(0)
+    due = datetime.fromisoformat(last) + timedelta(minutes=YOUTUBE_GAP_MINUTES)
+    return max(due - datetime.now(timezone.utc), timedelta(0))
+
+
+def approve(db: DB, lead_id: int) -> str:
+    """Kirim lead yang disetujui manusia. Balasan di video orang lain antre bila jedanya belum lewat."""
+    lead = db.lead(lead_id)
+    if lead is None or lead["platform"] != "youtube" or lead["kind"] == "comment" or lead["status"] == "replied":
+        return send_reply(db, lead_id)
+    if lead["status"] == "queued":
+        return "sudah ada di antrean"
+    waiting, left = len(db.queued_leads()), _gap_left(db)
+    if not waiting and not left:
+        return send_reply(db, lead_id)
+    db.update_lead(lead_id, status="queued")
+    minutes = -(-left.total_seconds() // 60) + waiting * YOUTUBE_GAP_MINUTES
+    return f"Masuk antrean, terkirim sekitar {max(1, int(minutes))} menit lagi"
+
+
+def send_queued(db: DB) -> None:
+    """Kirim satu balasan YouTube dari antrean bila jedanya sudah lewat (job tiap menit)."""
+    queue = db.queued_leads()
+    if not queue or not db.load_token("youtube") or _gap_left(db):
+        return
+    lead = queue[0]
+    try:
+        msg = send_reply(db, lead["id"])
+    except NotLoggedIn:
+        raise  # tetap di antrean sampai login lagi
+    except Exception as e:
+        log.warning("kirim antrean lead %s gagal: %s", lead["id"], e)
+        msg = f"Gagal dikirim: {str(e)[:200]}"
+    if db.lead(lead["id"])["status"] == "queued":  # tidak terkirim: kembalikan supaya bisa dicek manusia
+        db.update_lead(lead["id"], status="pending")
+        telegram.send(f"⚠️ Balasan YouTube ke {lead['author']} dikembalikan ke menu Lead.\n{lead['url']}\n{msg}")
 
 
 def handle_callback(db: DB):
@@ -148,7 +204,7 @@ def handle_callback(db: DB):
             lead = db.lead(lead_id)
             if lead and lead["status"] != "replied" and (issues := draft_issues(lead["platform"], lead["draft"])):
                 return "Tidak dikirim, edit dulu di dashboard: " + "; ".join(issues)
-            return send_reply(db, lead_id)
+            return approve(db, lead_id)
         if action == "done":  # dibalas manual (mis. Instagram)
             db.update_lead(lead_id, status="replied")
             return "Ditandai sudah dibalas"

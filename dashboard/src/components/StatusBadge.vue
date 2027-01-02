@@ -12,6 +12,7 @@ const MAP: Record<string, { label: string; icon: string; tone: string }> = {
   failed: { label: 'Gagal', icon: '✕', tone: 'bad' },
   rejected: { label: 'Dibuang', icon: '–', tone: 'muted' },
   pending: { label: 'Menunggu', icon: '◷', tone: 'info' },
+  queued: { label: 'Antre kirim', icon: '⧗', tone: 'info' },
   replied: { label: 'Dibalas', icon: '●', tone: 'ok' },
   skipped: { label: 'Tidak relevan', icon: '–', tone: 'muted' },
   new: { label: 'Baru', icon: '◷', tone: 'info' },

@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS leads (
     score       INTEGER NOT NULL DEFAULT 0,
     reason      TEXT NOT NULL DEFAULT '',
     draft       TEXT NOT NULL DEFAULT '',
-    status      TEXT NOT NULL,             -- new | skipped | pending | replied | rejected | failed
+    status      TEXT NOT NULL,             -- new | skipped | pending | queued | replied | rejected | failed
     reply_id    TEXT,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
@@ -210,6 +210,17 @@ class DB:
         with self.conn() as c:
             return c.execute("SELECT 1 FROM leads WHERE platform=? AND kind=? AND author=? AND created_at>=?",
                              (platform, kind, author, since_iso)).fetchone() is not None
+
+    def queued_leads(self) -> list[sqlite3.Row]:
+        """Balasan YouTube yang sudah disetujui dan menunggu jeda, yang paling lama antre lebih dulu."""
+        with self.conn() as c:
+            return list(c.execute("SELECT * FROM leads WHERE status='queued' ORDER BY updated_at, id"))
+
+    def last_youtube_outreach(self) -> str | None:
+        """Waktu balasan terakhir kita di video orang lain (bukan komentar di video sendiri)."""
+        with self.conn() as c:
+            return c.execute("SELECT MAX(updated_at) t FROM leads WHERE platform='youtube' AND kind!='comment' "
+                             "AND status='replied'").fetchone()["t"]
 
     def update_lead(self, lead_id: int, **fields: Any) -> None:
         self._update("leads", lead_id, fields)

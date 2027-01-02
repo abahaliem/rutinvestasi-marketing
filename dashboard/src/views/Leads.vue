@@ -30,7 +30,7 @@ const KIND: Record<string, string> = {
   watch: 'Pantauan · balas komentar', watch_post: 'Pantauan · komentar kita',
 }
 const TABS = [
-  ['pending', 'Menunggu'], ['replied', 'Dibalas'], ['rejected', 'Dilewati'], ['skipped', 'Tidak relevan'], ['', 'Semua'],
+  ['pending', 'Menunggu'], ['queued', 'Antrean'], ['replied', 'Dibalas'], ['rejected', 'Dilewati'], ['skipped', 'Tidak relevan'], ['', 'Semua'],
 ] as const
 const info = ref<LeadOverview | null>(null)
 const count = (s: string) => {
@@ -146,6 +146,19 @@ async function markDone(l: Lead) {
   }
 }
 
+async function unqueue(l: Lead) {
+  busy.value = l.id
+  try {
+    await api.post(`/leads/${l.id}/unqueue`)
+    notify('Batal dikirim, kembali ke Menunggu')
+    await refresh()
+  } catch (e) {
+    notify(errText(e), true)
+  } finally {
+    busy.value = null
+  }
+}
+
 async function skip(l: Lead) {
   busy.value = l.id
   try {
@@ -177,7 +190,7 @@ async function bulk(action: 'send' | 'skip') {
   const ids = [...selected.value]
   if (!ids.length) return
   if (action === 'send' && !(await ask({ title: `Kirim ${ids.length} balasan?`,
-    body: 'Balasan yang dipilih langsung dikirim ke platform.', ok: 'Kirim' }))) return
+    body: 'Balasan langsung dikirim. Khusus YouTube, dikirim satu per satu dengan jeda 5 menit.', ok: 'Kirim' }))) return
   bulkBusy.value = true
   try {
     // simpan dulu draft yang diedit
@@ -186,9 +199,9 @@ async function bulk(action: 'send' | 'skip') {
       if (l && drafts.value[id] !== l.draft) await api.put(`/leads/${id}`, { draft: drafts.value[id] })
     }
     if (action === 'send') {
-      const r = await api.post<{ sent: number; results: { ok: boolean; message: string }[] }>('/leads-bulk/send', { ids })
+      const r = await api.post<{ sent: number; queued: number; results: { ok: boolean; message: string }[] }>('/leads-bulk/send', { ids })
       const failed = r.results.filter((x) => !x.ok)
-      notify(`${r.sent} terkirim` + (failed.length ? `, ${failed.length} gagal: ${failed[0].message}` : ''), failed.length > 0)
+      notify(`${r.sent} terkirim` + (r.queued ? `, ${r.queued} masuk antrean` : '') + (failed.length ? `, ${failed.length} gagal: ${failed[0].message}` : ''), failed.length > 0)
     } else {
       const r = await api.post<{ skipped: number }>('/leads-bulk/skip', { ids })
       notify(`${r.skipped} dilewati`)
@@ -279,6 +292,9 @@ onMounted(() => { refresh(); poll() })
         <button v-else class="btn primary" :disabled="busy === l.id || held(l) || !drafts[l.id]?.trim()" @click="send(l)">
           {{ busy === l.id ? 'Mengirim…' : 'Kirim balasan' }}
         </button>
+      </div>
+      <div v-else-if="l.status === 'queued'" class="row">
+        <button class="btn" :disabled="busy === l.id" @click="unqueue(l)">Batalkan kirim</button>
       </div>
     </article>
     <Pagination :page="page" :per-page="PER_PAGE" :total="total" label="lead" @change="goTo" />

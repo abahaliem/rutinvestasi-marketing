@@ -20,7 +20,6 @@ from typing import Callable
 
 import httpx
 
-from .. import guardrails
 from ..config import get_settings
 from ..db import DB
 from ..notify import telegram
@@ -180,7 +179,7 @@ def process(db: DB, platform: str, post: dict, *, min_score: int = 7, alert: boo
         return "skipped"
     reply = hunter.draft_reply(post["author"], post["text"], "search")
     text = reply.text.strip()[:REPLY_LIMIT[platform]]
-    issues = guardrails.check_text(text)
+    issues = hunter.draft_issues(platform, text)
     db.update_lead(lead_id, status="pending", score=sc.score, reason=sc.reason, draft=text)
     if not alert:
         return "pending"
