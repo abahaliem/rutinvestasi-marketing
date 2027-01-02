@@ -91,6 +91,16 @@ class ContentPack(BaseModel):
     youtube: YouTubeCopy
 
 
+class FullPack(ContentPack):
+    """Paket harian + video siang (topik lain), ditulis di panggilan AI yang sama supaya hemat token."""
+    video_siang: TikTokScript
+    instagram_siang: VideoCopy = Field(description="Instagram untuk video siang: caption 2-3 kalimat, 8-12 hashtag")
+    facebook_siang: VideoCopy = Field(description="Page untuk video siang: caption 2-4 kalimat + pertanyaan, 1-3 hashtag")
+
+
+PACK_FIELDS = FullPack.model_fields
+
+
 SYSTEM = f"""Kamu adalah penulis konten edukasi keuangan untuk Rutinvestasi, aplikasi pencatat
 investasi (saham, reksa dana, obligasi, emas, deposito) yang membantu orang melihat nilai aset
 totalnya di satu tempat. Situs: {{site}}.
@@ -186,17 +196,21 @@ def _system() -> str:
 
 PART_LABEL = {"image": "gambar", "article": "artikel", "x_thread": "thread X", "threads": "thread Threads",
               "tiktok": "skrip video", "instagram": "caption Instagram", "facebook": "caption Facebook",
-              "youtube": "judul dan deskripsi YouTube"}
+              "youtube": "judul dan deskripsi YouTube", "video_siang": "skrip video siang",
+              "instagram_siang": "caption Instagram siang", "facebook_siang": "caption Facebook siang"}
 
 
 def build_prompt(pillar: str, topic: str, headlines: str, insight: str = "", seo_context: str = "",
-                 parts: list[str] | None = None, threads: str = "") -> str:
+                 parts: list[str] | None = None, threads: str = "", noon: str = "") -> str:
     return (
         f"Pilar konten: {pillar}\nTopik hari ini: {topic}\n\n"
         f"Berita pasar terbaru (opsional, kaitkan hanya bila relevan dengan topik):\n{headlines}\n\n"
         + (f"{insight}\n\n" if insight else "")
         + (f"{seo_context}\n\n" if seo_context else "")
         + (f"{threads}\n\n" if threads else "")
+        + (f"Topik video siang: {noon}\nBagian {', '.join(VIDEO_NOON)} (yang diminta) HANYA membahas topik video "
+           "siang itu: hook, contoh, dan angkanya sendiri, tidak mengulang atau menyebut topik hari ini, artikel, "
+           "maupun berita di atas. Semua bagian lain tetap membahas topik hari ini.\n\n" if noon else "")
         + "Buat satu paket konten untuk topik ini, HANYA berisi: "
         + ", ".join(PART_LABEL[p] for p in (parts or list(ContentPack.model_fields))) + "."
     )
@@ -210,13 +224,18 @@ CHANNELS = BASE_CHANNELS + EXTRA_CHANNELS
 # Postingan pendek tambahan di Threads. Bukan bagian paket harian: topiknya sendiri, dibuat satu panggilan AI kecil.
 THREADS_EXTRA = ("threads_pagi", "threads_siang")
 THREADS_CHANNELS = ("threads", *THREADS_EXTRA)
-ALL_CHANNELS = CHANNELS + THREADS_EXTRA
+# Video siang di Instagram dan Facebook. Skripnya hanya dirender, tidak diterbitkan sendiri.
+NOON_SCRIPT = "video_siang"
+NOON_CHANNELS = ("instagram_siang", "facebook_siang")
+VIDEO_NOON = (NOON_SCRIPT, *NOON_CHANNELS)
+ALL_CHANNELS = CHANNELS + THREADS_EXTRA + VIDEO_NOON
 # Kanal yang menyertakan gambar harian saat terbit.
 IMAGE_CHANNELS = ("article", "x_thread", "threads", "instagram", "facebook")
 THREADS_LIMIT = 500
 # Kanal -> akun yang harus login. Artikel ke website tidak butuh login sosmed.
 CHANNEL_PLATFORM = {"x_thread": "x", "tiktok": "tiktok", "threads": "threads",
                     "instagram": "instagram", "facebook": "facebook", "youtube": "youtube",
+                    "instagram_siang": "instagram", "facebook_siang": "facebook",
                     **{ch: "threads" for ch in THREADS_EXTRA}}
 
 
@@ -232,6 +251,21 @@ def active_channels(db: DB) -> list[str]:
     elif logged & set(VIDEO_CHANNELS):
         logged.add("tiktok")
     return [ch for ch in CHANNELS if ch == "article" or ch in logged]
+
+
+def noon_channels(db: DB) -> list[str]:
+    """Kanal video siang: hanya bila video aktif dan Instagram/Facebook login."""
+    if not get_settings().video_enabled:
+        return []
+    logged = [ch for ch in NOON_CHANNELS if db.load_token(CHANNEL_PLATFORM[ch])]
+    return [NOON_SCRIPT, *logged] if logged else []
+
+
+def noon_topic(day: date, main_topic: str) -> str:
+    """Topik video siang dari kalender, digeser empat minggu supaya beda dari postingan pendek Threads."""
+    return topics.evergreen_topic(day + timedelta(days=28), {main_topic, topics.evergreen_topic(day, {main_topic})})
+
+
 YOUTUBE_TITLE_LIMIT = 100
 INSTAGRAM_CAPTION_LIMIT = 2200
 
@@ -309,6 +343,8 @@ def video_seconds(script: dict) -> float:
 def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] = (),
                   blog_slugs: Iterable[str] = ()) -> list[str]:
     """Periksa satu kanal (dipakai juga saat konten diedit dari dashboard)."""
+    if channel in VIDEO_NOON:  # aturan sama dengan kanal malamnya
+        channel = "tiktok" if channel == NOON_SCRIPT else channel.removesuffix("_siang")
     if channel == "article":
         issues = guardrails.check_content(
             f"{payload['title']}\n{payload['meta_description']}\n{payload['markdown']}")
@@ -378,20 +414,23 @@ def pack_payloads(pack: BaseModel) -> dict[str, dict]:
         out["instagram"] = {**pack.instagram.model_dump(),
                             "format": "video" if get_settings().video_enabled else "image"}
     if "facebook" in has:
-        out["facebook"] = {**pack.facebook.model_dump(), "format": "image"}
+        out["facebook"] = {**pack.facebook.model_dump(),
+                           "format": "video" if get_settings().video_enabled else "image"}
     if "youtube" in has:
         yt = pack.youtube
         out["youtube"] = {"title": shorts_title(yt.title), "caption": yt.description, "hashtags": yt.hashtags}
+    for ch in VIDEO_NOON:
+        if ch in has:
+            out[ch] = getattr(pack, ch).model_dump() | ({"format": "video"} if ch != NOON_SCRIPT else {})
     return out
 
 
 def pack_model(channels: list[str] | tuple[str, ...]) -> type[BaseModel]:
     """Skema keluaran AI: gambar + artikel + kanal sosmed yang aktif saja (hemat token)."""
-    fields = [f for f in ContentPack.model_fields if f in ("image", "article") or f in channels]
+    fields = [f for f in PACK_FIELDS if f in ("image", "article") or f in channels]
     if fields == list(ContentPack.model_fields):
         return ContentPack
-    return create_model("ContentPackPart", **{f: (ContentPack.model_fields[f].annotation,
-                                                  ContentPack.model_fields[f]) for f in fields})
+    return create_model("ContentPackPart", **{f: (PACK_FIELDS[f].annotation, PACK_FIELDS[f]) for f in fields})
 
 
 def payloads_with_sources(pack: BaseModel, source_urls: Iterable[str] = ()) -> dict[str, dict]:
@@ -433,13 +472,12 @@ def failing_fields(issues: dict[str, list[str]]) -> list[str]:
     for ch, items in issues.items():
         for i in items:
             need.add("image" if ch == "article" and i.startswith(IMAGE_ISSUE) else ch)
-    return [f for f in ContentPack.model_fields if f in need]
+    return [f for f in PACK_FIELDS if f in need]
 
 
 def repair_model(fields: list[str]) -> type[BaseModel]:
     """Skema keluaran yang hanya berisi `fields` (deskripsi field tetap sama dengan ContentPack)."""
-    return create_model("PackRepair", **{f: (ContentPack.model_fields[f].annotation, ContentPack.model_fields[f])
-                                         for f in fields})
+    return create_model("PackRepair", **{f: (PACK_FIELDS[f].annotation, PACK_FIELDS[f]) for f in fields})
 
 
 def repair_hints(issues: Iterable[str]) -> str:
@@ -599,8 +637,10 @@ def _edit(pack: BaseModel, channels: list[str], facts: str, check) -> BaseModel:
     return _tidy(pack)
 
 
-def generate_daily(db: DB, day: date, *, max_attempts: int = 3) -> list[int]:
-    """Buat paket konten hari `day` dan simpan per kanal. Mengembalikan id baris content."""
+def generate_daily(db: DB, day: date, *, max_attempts: int = 3, noon: bool = True) -> list[int]:
+    """Buat paket konten hari `day` dan simpan per kanal. Mengembalikan id baris content.
+
+    `noon=False`: tanpa video siang, mis. jam terbitnya sudah lewat."""
     pillar, topic, headlines, source_urls = pick_daily_topic(db, day, news.fetch_news())
     from ..metrics import prompt_insight  # impor di sini: metrics mengimpor klien semua platform
     insight = prompt_insight(db)
@@ -610,9 +650,12 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 3) -> list[int]:
     if plan:
         seo_context += "\n\n" + seo_plan.brief(plan)
     channels = active_channels(db)
+    extra = noon_channels(db) if noon else []
+    other_topic = noon_topic(day, topic) if extra else ""
+    channels += extra
     model = pack_model(channels)
     prompt = build_prompt(pillar, topic, headlines, insight, seo_context, parts=list(model.model_fields),
-                          threads=threads_brief(day) if "threads" in channels else "")
+                          threads=threads_brief(day) if "threads" in channels else "", noon=other_topic)
 
     def style_issues() -> list[str]:
         return check_threads_style(pack.threads, short=is_short_threads_day(day)) if "threads" in channels else []
@@ -653,7 +696,8 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 3) -> list[int]:
             status = "blocked"
         else:
             status = "approved" if s.content_auto_publish else "draft"
-        ids.append(db.upsert_content(day.isoformat(), channel, topic, payload, status, ch_issues))
+        ids.append(db.upsert_content(day.isoformat(), channel, other_topic if channel in VIDEO_NOON else topic,
+                                     payload, status, ch_issues))
     from .image import save_brief  # impor di sini: modul gambar butuh Pillow & brand
     save_brief(db, day.isoformat(), pack.image.model_dump())
     db.mark_topic(topic)

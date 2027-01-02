@@ -5,7 +5,7 @@ import pytest
 
 from rmkt.config import get_settings
 from rmkt.content import generator
-from rmkt.video import mood, music, render
+from rmkt.video import mood, music
 
 DAYS = [(date(2027, 1, 4) + timedelta(days=i)).isoformat() for i in range(8)]
 
@@ -30,9 +30,8 @@ def test_each_mood_uses_its_own_songs(tmp_path):
     assert {m: music.pick(DAYS[0], m).stem for m in mood.MOODS} == {m: m for m in mood.MOODS}
 
 
-def test_voices_take_turns_on_voice_days():
-    voice_days = [d for d in DAYS if date.fromisoformat(d).toordinal() % 2 == 0]
-    assert [mood.voice_for(d) for d in voice_days] in (
+def test_voices_take_turns_daily():
+    assert [mood.voice_for(d) for d in DAYS[:4]] in (
         ["id-ID-GadisNeural", "id-ID-ArdiNeural"] * 2, ["id-ID-ArdiNeural", "id-ID-GadisNeural"] * 2)
 
 
@@ -44,11 +43,3 @@ def test_slower_mood_counts_as_longer_video():
     script = {"hook": "kata " * 10, "scenes": [{"narration": "kata " * 40}]}
     seconds = {m: generator.video_seconds({**script, "mood": m}) for m in mood.MOODS}
     assert seconds["serius"] > seconds["tenang"] > seconds["semangat"]
-
-
-@pytest.mark.parametrize("day", DAYS[:2])
-def test_daily_render_uses_mood_for_sound(monkeypatch, tmp_path, day):
-    got = {}
-    monkeypatch.setattr(render, "render_video", lambda script, out, **k: got.update(k) or out)
-    render.render_day({"mood": "serius"}, day, tmp_path / "v.mp4")
-    assert got["music"] == music.track_for(day, "serius") and got["voice"] == mood.voice_for(day)

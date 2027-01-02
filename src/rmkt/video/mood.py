@@ -21,6 +21,6 @@ def of(script: dict) -> str:
 
 
 def voice_for(day: str) -> str:
-    """Pengisi suara bergantian tiap giliran video bersuara. TTS_VOICE boleh berisi beberapa, dipisah koma."""
+    """Pengisi suara bergantian tiap hari. TTS_VOICE boleh berisi beberapa, dipisah koma."""
     voices = [v.strip() for v in get_settings().tts_voice.split(",") if v.strip()]
-    return voices[date.fromisoformat(day).toordinal() // 2 % len(voices)]
+    return voices[date.fromisoformat(day).toordinal() % len(voices)]

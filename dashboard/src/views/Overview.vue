@@ -100,7 +100,7 @@ const JOBS = [
   <div class="stack">
     <div class="row">
       <h1>Ringkasan</h1>
-      <span v-if="data" class="muted">Jadwal: buat {{ data.schedule.generate_at }}, artikel terbit {{ data.schedule.article_publish_at }}, sosmed {{ data.schedule.publish_at }}<template v-if="data.schedule.threads_extra_at.length">, Threads juga {{ data.schedule.threads_extra_at.join(' dan ') }}</template> WIB ·
+      <span v-if="data" class="muted">Jadwal: buat {{ data.schedule.generate_at }}, artikel terbit {{ data.schedule.article_publish_at }}, sosmed {{ data.schedule.publish_at }}<template v-if="data.schedule.threads_extra_at.length">, Threads juga {{ data.schedule.threads_extra_at.join(' dan ') }}</template><template v-if="data.schedule.video_noon_at">, video siang {{ data.schedule.video_noon_at }}</template> WIB ·
         {{ data.schedule.auto_publish ? 'terbit otomatis' : 'perlu persetujuan' }}</span>
     </div>
     <p v-if="error" class="card err" role="alert">{{ error }}</p>

@@ -8,6 +8,8 @@ from __future__ import annotations
 import io
 import logging
 import random
+import time
+from pathlib import Path
 from typing import Literal, get_args
 
 import httpx
@@ -36,30 +38,50 @@ PHOTOS: dict[str, tuple[int, ...]] = {
 }
 
 
-def pick(theme: str, used: set[int]) -> int | None:
-    """Foto acak dari tema itu yang belum dipakai di video yang sama."""
-    free = [i for i in PHOTOS.get(theme, ()) if i not in used]
-    if not free:
-        return None
-    used.add(choice := random.choice(free))
-    return choice
+PAUSE_SECONDS = 8  # server gambar Pixabay membatasi unduhan beruntun (HTTP 429)
 
 
-def fetch(theme: str, used: set[int]) -> Image.Image | None:
-    """Foto latar, atau None supaya video memakai gradien brand. Lisensi Pixabay tidak mewajibkan kredit.
+def _path(photo_id: int) -> Path:
+    return get_settings().data_dir / "photos" / f"{photo_id}.jpg"
 
-    Pesan error tidak memuat API key."""
+
+def _download(photo_id: int) -> bool:
+    """Simpan foto di server. Pesan error tidak memuat API key. Lisensi Pixabay tidak mewajibkan kredit."""
     key = get_settings().pixabay_api_key
-    photo_id = pick(theme, used) if key else None
-    if photo_id is None:
-        return None
+    if not key:
+        return False
     try:
         r = httpx.get("https://pixabay.com/api/", params={"key": key, "id": photo_id}, timeout=30)
         r.raise_for_status()
-        hit = r.json()["hits"][0]
-        img = httpx.get(hit["largeImageURL"], timeout=60, follow_redirects=True)
+        img = httpx.get(r.json()["hits"][0]["largeImageURL"], timeout=60, follow_redirects=True)
         img.raise_for_status()
-        return Image.open(io.BytesIO(img.content)).convert("RGB")
+        photo = Image.open(io.BytesIO(img.content)).convert("RGB")
+        _path(photo_id).parent.mkdir(parents=True, exist_ok=True)
+        photo.save(_path(photo_id), "JPEG", quality=92)
+        return True
     except Exception as e:
-        log.warning("foto latar %s gagal (%s); pakai gradien brand", photo_id, type(e).__name__)
+        log.warning("foto latar %s gagal diunduh (%s)", photo_id, type(e).__name__)
+        return False
+
+
+def sync() -> list[int]:
+    """Unduh foto yang belum tersimpan, satu per satu dengan jeda. Mengembalikan id yang gagal."""
+    failed = []
+    for photo_id in dict.fromkeys(i for ids in PHOTOS.values() for i in ids):
+        if not _path(photo_id).exists():
+            if not _download(photo_id):
+                failed.append(photo_id)
+            time.sleep(PAUSE_SECONDS)
+    return failed
+
+
+def fetch(theme: str, used: set[int]) -> Image.Image | None:
+    """Foto acak dari tema itu yang belum dipakai di video yang sama; yang tersimpan didahulukan.
+    None supaya video memakai gradien brand."""
+    free = [i for i in PHOTOS.get(theme, ()) if i not in used]
+    saved = [i for i in free if _path(i).exists()]
+    if not free or not saved and not _download(random.choice(free)):
         return None
+    choice = random.choice(saved or [i for i in free if _path(i).exists()])
+    used.add(choice)
+    return Image.open(_path(choice)).convert("RGB")

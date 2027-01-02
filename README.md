@@ -7,7 +7,8 @@ Mesin pemasaran otomatis Rutinvestasi. Berjalan terus di server dan setiap hari:
    - thread X dan thread Threads (ditulis terpisah, Threads lebih santai dan mengajak diskusi),
    - bila `VIDEO_ENABLED=true` (default mati): skrip video TikTok yang langsung dirender menjadi video vertikal bersuara. Video yang sama
      juga terbit sebagai Instagram Reels, video Facebook Page, dan YouTube Shorts, masing-masing
-     dengan caption, hashtag, dan judul yang ditulis khusus untuk platform itu.
+     dengan caption, hashtag, dan judul yang ditulis khusus untuk platform itu. Instagram dan Facebook juga
+     mendapat video kedua jam `VIDEO_NOON_AT` (12:00): topik lain, versi musik.
 
    - satu gambar 1200x675 (foto stok Pixabay yang relevan + judul dan logo Rutinvestasi) untuk
      artikel, thread X, Threads, Instagram, dan Facebook. Selama video mati, TikTok dan YouTube dilewati.
@@ -273,6 +274,7 @@ sudo systemctl start rmkt rmkt-dashboard
 | `rmkt dashboard [--host --port]` | Jalankan dashboard web + API |
 | `rmkt brand` | Unduh dan cek aset brand |
 | `rmkt musik` | Unduh lagu latar video (FreePD, CC0 tanpa kredit) ke `data/music/` |
+| `rmkt foto` | Unduh foto latar video yang sudah diperiksa (Pixabay) ke `data/photos/` |
 | `rmkt video [--day ...]` | Render ulang video |
 | `rmkt scan mentions\|search` | Jalankan lead hunter sekali |
 
