@@ -311,28 +311,37 @@ def create_app(db: DB | None = None) -> FastAPI:
         return FileResponse(p, media_type="image/jpeg")
 
     # ---------------- lead ----------------
+    def lead_issues(r, draft: str | None = None) -> list[str]:
+        return hunter.draft_issues(r["platform"], r["draft"] if draft is None else draft)
+
     @app.get("/api/leads", dependencies=auth)
     def list_leads(status: str | None = "pending", page: int = 1, per_page: int = 20):
         where, args = (" WHERE status=?", [status]) if status else ("", [])
-        return paginate("leads", where, args, "id DESC", page, per_page, dict)
+        order = "score DESC, id DESC" if status == "pending" else "id DESC"
+        return paginate("leads", where, args, order, page, per_page,
+                        lambda r: {**dict(r), "issues": lead_issues(r) if r["status"] == "pending" else []})
+
+    @app.get("/api/leads/overview", dependencies=auth)
+    def leads_overview():
+        with db.conn() as c:
+            counts = {r["status"]: r["n"] for r in c.execute("SELECT status, COUNT(*) n FROM leads GROUP BY status")}
+        return {"sources": search.sources(db), "suggestions": search.suggestions(db), "counts": counts,
+                "last_search": db.get(search.LAST_SEARCH)}
 
     @app.put("/api/leads/{lead_id}", dependencies=auth)
     def edit_lead(lead_id: int, body: LeadEdit):
         r = get_lead(lead_id)
         if r["status"] == "replied":
             raise HTTPException(409, "sudah dibalas")
-        from .. import guardrails
-        issues = guardrails.check_text(body.draft)
-        if r["platform"] == "x":
-            issues += guardrails.check_x_posts([body.draft])
-        if issues:
+        if issues := lead_issues(r, body.draft):
             raise HTTPException(422, "; ".join(issues))
         db.update_lead(lead_id, draft=body.draft)
         return dict(db.lead(lead_id))
 
     @app.post("/api/leads/{lead_id}/send", dependencies=auth)
     def send_lead(lead_id: int):
-        get_lead(lead_id)
+        if issues := lead_issues(get_lead(lead_id)):
+            raise HTTPException(422, "Perbaiki draft dulu: " + "; ".join(issues))
         msg = hunter.send_reply(db, lead_id)
         return {"message": msg, "lead": dict(db.lead(lead_id))}
 
@@ -347,6 +356,9 @@ def create_app(db: DB | None = None) -> FastAPI:
                 continue
             if r["platform"] == "instagram" and r["kind"] == "search":
                 results.append({"id": lead_id, "ok": False, "message": "Instagram dibalas manual"})
+                continue
+            if issues := lead_issues(r):
+                results.append({"id": lead_id, "ok": False, "message": "perbaiki draft dulu: " + "; ".join(issues)})
                 continue
             try:
                 msg = hunter.send_reply(db, lead_id)

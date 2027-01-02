@@ -30,7 +30,7 @@ from ..publish.bluesky import BlueskyClient
 from ..publish.oauth import TH_GRAPH, threads_token, youtube_token
 from ..publish.x import XClient
 from . import hunter
-from .search import _PREFILTER
+from .search import MONEY, is_candidate
 
 log = logging.getLogger(__name__)
 
@@ -161,10 +161,13 @@ def scan_account(db: DB, w: dict) -> int:
         return 0
     s = get_settings()
     new = 0
+    day_ago = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
     who = w["label"] or w["handle"]
     for post in fetch_posts(db, w["handle"]):
         where = f"di postingan {who}: {post['url']}"
-        if s.watch_post_comment and _draft(db, platform, "watch_post", post["id"], post["url"], post["author"],
+        # Paling banyak satu komentar kita per akun per 24 jam, hanya di postingan soal uang.
+        if s.watch_post_comment and MONEY.search(post["text"]) \
+                and not db.recent_lead(platform, "watch_post", post["author"], day_ago) and _draft(db, platform, "watch_post", post["id"], post["url"], post["author"],
                                            post["text"], f"Komentar kita {where}"):
             new += 1
         try:
@@ -173,7 +176,7 @@ def scan_account(db: DB, w: dict) -> int:
             log.warning("baca komentar %s %s gagal: %s", platform, post["id"], e)
             continue
         for c in comments:
-            if not _PREFILTER.search(c["text"]):
+            if not is_candidate(c["text"]):
                 continue
             seen = f"watch_seen:{platform}:{c['id']}"
             if db.get(seen):

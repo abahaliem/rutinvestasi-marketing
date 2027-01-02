@@ -38,7 +38,7 @@ SEARCH_QUERIES = [
 
 
 class Score(BaseModel):
-    relevant: bool = Field(description="True bila orang ini benar-benar punya masalah mencatat/memantau investasi")
+    relevant: bool = Field(description="True bila orang ini punya masalah atau pertanyaan yang bisa kita bantu")
     score: int = Field(description="0-10, seberapa besar Rutinvestasi bisa membantu orang ini")
     reason: str = Field(description="Alasan singkat, 1 kalimat")
 
@@ -49,10 +49,13 @@ class Reply(BaseModel):
 
 
 SCORE_SYSTEM = """Kamu menilai post media sosial berbahasa Indonesia untuk tim Rutinvestasi,
-aplikasi pencatat investasi (saham, reksa dana, obligasi, emas) yang menampilkan nilai aset total.
-Nilai tinggi hanya bila penulis jelas sedang kesulitan mencatat, merekap, atau memantau investasinya,
-atau sedang mencari alat untuk itu. Nilai rendah untuk promosi, akun bot, berita, sinyal saham,
-atau keluhan yang tidak ada hubungannya dengan mencatat investasi."""
+aplikasi pencatat investasi (saham, reksa dana, obligasi, emas) yang juga rutin mengedukasi pemula.
+Nilai 8-10: penulis jelas kesulitan mencatat, merekap, atau memantau investasinya, atau mencari alat untuk itu.
+Nilai 7-8: pemula yang sungguh bertanya atau bingung soal dasar keuangan dan investasi (cara mulai, dana
+darurat, beda produk, cara memilih aplikasi, cara cek keamanan), dan bisa dijawab singkat dengan edukasi
+umum tanpa menyuruh membeli apa pun.
+Nilai 0-4: promosi, bot, berita, sinyal saham, minta rekomendasi efek tertentu, pertanyaan khusus untuk
+pembuat video, candaan, pujian, curhat rugi tanpa pertanyaan, politik, agama, atau kalimat yang tidak jelas."""
 
 REPLY_SYSTEM = f"""Kamu menulis balasan media sosial atas nama akun resmi Rutinvestasi
 ({{site}}), aplikasi pencatat investasi.
@@ -64,11 +67,16 @@ Cara menulis:
 - Hindari template dan klise: "Terima kasih atas komentarnya!", "Halo kak", "Semoga bermanfaat ya!",
   "Jangan lupa follow". Variasikan pembuka.
 - Bantu dulu: beri satu tips konkret yang langsung berguna.
-- Sebut Rutinvestasi hanya bila memang relevan, satu kali, tanpa memaksa. Karena ini akun resmi,
+- Sebut Rutinvestasi hanya bila post-nya memang soal mencatat, merekap, atau memantau investasi, satu kali,
+  tanpa memaksa. Untuk pertanyaan lain, cukup jawab tanpa menyebut produk. Karena ini akun resmi,
   jangan berpura-pura sebagai pengguna biasa atau orang yang tidak punya hubungan dengan Rutinvestasi.
 - Maksimal 260 karakter, tanpa hashtag, maksimal satu emoji.
 - Rupiah ditulis penuh "Rp. 1.234.567"; jangan rb/jt/juta. Pakai "nilai aset", bukan "net worth".
 - Jangan beri rekomendasi beli/jual efek tertentu dan jangan menjanjikan keuntungan.
+- Jangan mengatur ke mana uang orang itu harus ditaruh ("taruh di RDPU", "pindah ke saham"); jelaskan
+  pertimbangannya (tujuan, jangka waktu, risiko) supaya mereka memutuskan sendiri.
+- Jangan menyatakan suatu aplikasi, produk, atau perusahaan aman atau tidak aman; ajarkan cara mengecek
+  izinnya di OJK.
 - Bila post berisi pertanyaan di luar kemampuanmu atau keluhan soal akun/pembayaran, minta mereka
   menghubungi support lewat DM, jangan menebak."""
 
@@ -127,9 +135,19 @@ def send_reply(db: DB, lead_id: int) -> str:
     return f"Balasan terkirim ke @{lead['author']}"
 
 
+def draft_issues(platform: str, text: str | None) -> list[str]:
+    """Pelanggaran guardrails di draft. Draft bermasalah harus diedit dulu sebelum bisa dikirim."""
+    if not (text or "").strip():
+        return ["draft kosong"]
+    return guardrails.check_text(text) + (guardrails.check_x_posts([text]) if platform == "x" else [])
+
+
 def handle_callback(db: DB):
     def _h(action: str, lead_id: int) -> str:
         if action == "ok":
+            lead = db.lead(lead_id)
+            if lead and lead["status"] != "replied" and (issues := draft_issues(lead["platform"], lead["draft"])):
+                return "Tidak dikirim, edit dulu di dashboard: " + "; ".join(issues)
             return send_reply(db, lead_id)
         if action == "done":  # dibalas manual (mis. Instagram)
             db.update_lead(lead_id, status="replied")

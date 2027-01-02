@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { api, ask, errText, fmtTime, notify, type Lead, type Page } from '../api'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { api, ask, errText, fmtTime, notify, type Job, type Lead, type LeadOverview, type Page } from '../api'
 import StatusBadge from '../components/StatusBadge.vue'
 import WatchList from '../components/WatchList.vue'
 import Pagination from '../components/Pagination.vue'
@@ -29,6 +29,54 @@ const KIND: Record<string, string> = {
   mention: 'Mention', search: 'Pencarian', comment: 'Komentar',
   watch: 'Pantauan · balas komentar', watch_post: 'Pantauan · komentar kita',
 }
+const TABS = [
+  ['pending', 'Menunggu'], ['replied', 'Dibalas'], ['rejected', 'Dilewati'], ['skipped', 'Tidak relevan'], ['', 'Semua'],
+] as const
+const info = ref<LeadOverview | null>(null)
+const count = (s: string) => {
+  const c = info.value?.counts ?? {}
+  return s ? (c[s] ?? 0) : Object.values(c).reduce((a, b) => a + b, 0)
+}
+async function loadInfo() {
+  try { info.value = await api.get<LeadOverview>('/leads/overview') } catch (e) { error.value = errText(e) }
+}
+const refresh = () => Promise.all([load(), loadInfo()])
+
+// ---- cari lead sekarang: job berjalan di server, hasilnya dimuat saat selesai ----
+const searching = ref(false)
+let timer: number | undefined
+async function poll() {
+  try {
+    const job = (await api.get<Record<string, Job>>('/jobs')).search
+    if (job?.state === 'running') {
+      searching.value = true
+      timer = window.setTimeout(poll, 3000)
+      return
+    }
+    if (searching.value) {
+      const before = count('pending')
+      await refresh()
+      const found = count('pending') - before
+      notify(job?.state === 'failed' ? `Pencarian gagal: ${job.error}`
+        : found > 0 ? `${found} lead baru` : 'Selesai, belum ada lead baru', job?.state === 'failed')
+    }
+  } catch (e) {
+    notify(errText(e), true)
+  }
+  searching.value = false
+}
+async function search() {
+  searching.value = true
+  try {
+    await api.post('/jobs/search')
+    timer = window.setTimeout(poll, 2000)
+  } catch (e) {
+    searching.value = false
+    notify(errText(e), true)
+  }
+}
+onUnmounted(() => window.clearTimeout(timer))
+
 const len = (l: Lead, t: string) => (l.platform === 'x' ? xLen(t) : t.length)
 const limit = (l: Lead) => LIMIT[l.platform] ?? 280
 
@@ -66,7 +114,7 @@ async function send(l: Lead) {
     if (drafts.value[l.id] !== l.draft) await api.put(`/leads/${l.id}`, { draft: drafts.value[l.id] })
     const r = await api.post<{ message: string }>(`/leads/${l.id}/send`)
     notify(r.message)
-    await load()
+    await refresh()
   } catch (e) {
     notify(errText(e), true)
   } finally {
@@ -90,7 +138,7 @@ async function markDone(l: Lead) {
   try {
     await api.post(`/leads/${l.id}/done`)
     notify('Ditandai sudah dibalas')
-    await load()
+    await refresh()
   } catch (e) {
     notify(errText(e), true)
   } finally {
@@ -102,7 +150,7 @@ async function skip(l: Lead) {
   busy.value = l.id
   try {
     await api.post(`/leads/${l.id}/skip`)
-    await load()
+    await refresh()
   } catch (e) {
     notify(errText(e), true)
   } finally {
@@ -112,7 +160,9 @@ async function skip(l: Lead) {
 
 // ---- pilih banyak: kirim / lewati sekaligus (tetap persetujuan manusia) ----
 const selected = ref<Set<number>>(new Set())
-const selectable = computed(() => leads.value.filter((l) => l.status === 'pending' && !manual(l)))
+// Draft yang melanggar aturan konten harus diedit dulu, jadi tidak ikut terpilih.
+const held = (l: Lead) => l.issues.length > 0 && drafts.value[l.id] === l.draft
+const selectable = computed(() => leads.value.filter((l) => l.status === 'pending' && !manual(l) && !held(l)))
 const allSelected = computed(() => selectable.value.length > 0 && selectable.value.every((l) => selected.value.has(l.id)))
 function toggleSel(id: number) {
   const s = new Set(selected.value)
@@ -144,7 +194,7 @@ async function bulk(action: 'send' | 'skip') {
       notify(`${r.skipped} dilewati`)
     }
     selected.value = new Set()
-    await load()
+    await refresh()
   } catch (e) {
     notify(errText(e), true)
   } finally {
@@ -153,7 +203,7 @@ async function bulk(action: 'send' | 'skip') {
 }
 
 watch(status, () => { selected.value = new Set(); page.value = 1; load() })
-onMounted(load)
+onMounted(() => { refresh(); poll() })
 </script>
 
 <template>
@@ -161,21 +211,30 @@ onMounted(load)
     <div class="row">
       <h1>Lead</h1>
       <span class="spacer" />
-      <select v-model="status" class="input narrow" aria-label="Status lead">
-        <option value="pending">Menunggu balasan</option>
-        <option value="replied">Sudah dibalas</option>
-        <option value="rejected">Dilewati</option>
-        <option value="skipped">Tidak relevan</option>
-        <option value="">Semua</option>
-      </select>
+      <button class="btn primary" :disabled="searching" @click="search">{{ searching ? 'Mencari…' : 'Cari lead sekarang' }}</button>
     </div>
     <p class="muted">
-      Mention di X dan komentar di postingan kita (Threads, Instagram, Facebook, YouTube) dibalas otomatis.
-      Yang muncul di sini perlu dicek manusia: keluhan, hal sensitif, atau balasan yang ditahan pemeriksa.
-      Lead hasil pencarian (X, Threads, YouTube, Instagram, Bluesky) selalu dikirim manual, sesuai aturan otomasi
-      platform. Instagram tidak mengizinkan balasan lewat API: salin draft, buka postingannya, lalu tandai.
+      Orang yang bertanya atau bingung soal investasi, lengkap dengan draft balasan. Balasan hanya terkirim setelah
+      kamu setujui. Komentar di postingan kita sendiri dibalas otomatis, kecuali yang perlu kamu cek.
     </p>
-    <WatchList />
+    <section v-if="info" class="card stack">
+      <div class="row">
+        <h2>Sumber pencarian</h2>
+        <span class="spacer" />
+        <span class="muted small">{{ info.last_search ? `Terakhir dicari ${fmtTime(info.last_search)}` : 'Belum pernah dicari' }} · otomatis tiap 2 jam</span>
+      </div>
+      <ul class="sources">
+        <li v-for="s in info.sources" :key="s.platform">
+          <span class="row tight"><strong>{{ PLATFORM[s.platform] }}</strong>
+            <StatusBadge :status="s.state === 'login' ? 'disconnected' : s.state" /></span>
+          <span v-if="s.note" class="muted small">{{ s.note }}</span>
+        </li>
+      </ul>
+    </section>
+    <div class="row tabs" role="group" aria-label="Status lead">
+      <button v-for="[value, label] in TABS" :key="value" class="btn small" :class="{ primary: status === value }"
+        :aria-pressed="status === value" @click="status = value">{{ label }} ({{ count(value) }})</button>
+    </div>
     <div ref="list" class="anchor" />
     <div v-if="selectable.length" class="card row bulk">
       <label class="row check"><input type="checkbox" :checked="allSelected" @change="toggleAll" /> Pilih semua di halaman ini</label>
@@ -186,13 +245,15 @@ onMounted(load)
         {{ bulkBusy ? 'Memproses…' : `Kirim yang dipilih (${selected.size})` }}</button>
     </div>
     <p v-if="error" class="card err" role="alert">{{ error }}</p>
-    <p v-if="!leads.length && !error" class="card muted">Tidak ada lead di daftar ini.</p>
+    <p v-if="!leads.length && !error" class="card muted">{{ status === 'pending'
+      ? 'Tidak ada yang menunggu. Klik "Cari lead sekarang", atau tambah akun yang dipantau di bawah.'
+      : 'Tidak ada lead di daftar ini.' }}</p>
 
     <article v-for="l in leads" :key="l.id" class="card stack lead">
       <div class="row">
-        <input v-if="l.status === 'pending' && !manual(l)" type="checkbox" :checked="selected.has(l.id)"
+        <input v-if="l.status === 'pending' && !manual(l) && !held(l)" type="checkbox" :checked="selected.has(l.id)"
           :aria-label="`Pilih ${l.author}`" @change="toggleSel(l.id)" />
-        <strong>{{ l.author.includes(' ') ? l.author : '@' + l.author }}</strong>
+        <strong>{{ /^@| /.test(l.author) ? l.author : '@' + l.author }}</strong>
         <span class="chip">{{ PLATFORM[l.platform] ?? l.platform }} · {{ KIND[l.kind] ?? l.kind }}</span>
         <span v-if="l.kind !== 'comment' && l.kind !== 'watch_post'" class="chip">Skor {{ l.score }}/10</span>
         <StatusBadge :status="l.status" />
@@ -202,6 +263,7 @@ onMounted(load)
       </div>
       <blockquote>{{ l.text }}</blockquote>
       <p v-if="l.reason" class="muted small">Alasan AI: {{ l.reason }}</p>
+      <p v-if="held(l)" class="err" role="status">⚠ Edit draft dulu sebelum dikirim: {{ l.issues.join('; ') }}</p>
       <div v-if="l.status === 'pending'" class="field">
         <label :for="`d-${l.id}`">{{ l.kind === 'watch_post' ? 'Draft komentar kita di postingan ini' : 'Draft balasan' }}
           <span :class="len(l, drafts[l.id] ?? '') > limit(l) ? 'over' : 'muted'">({{ len(l, drafts[l.id] ?? '') }}/{{ limit(l) }})</span></label>
@@ -214,18 +276,22 @@ onMounted(load)
           <button class="btn" :disabled="!drafts[l.id]?.trim()" @click="copyAndOpen(l)">Salin draft &amp; buka Instagram</button>
           <button class="btn primary" :disabled="busy === l.id" @click="markDone(l)">Tandai sudah dibalas</button>
         </template>
-        <button v-else class="btn primary" :disabled="busy === l.id || !drafts[l.id]?.trim()" @click="send(l)">
+        <button v-else class="btn primary" :disabled="busy === l.id || held(l) || !drafts[l.id]?.trim()" @click="send(l)">
           {{ busy === l.id ? 'Mengirim…' : 'Kirim balasan' }}
         </button>
       </div>
     </article>
     <Pagination :page="page" :per-page="PER_PAGE" :total="total" label="lead" @change="goTo" />
+    <WatchList :suggestions="info?.suggestions ?? []" @change="loadInfo" />
   </div>
 </template>
 
 <style scoped>
 .anchor { margin-bottom: -16px; } /* titik gulir tanpa menambah jarak grid */
-.narrow { width: auto; }
+.sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.sources li { display: grid; gap: 4px; align-content: start; }
+.tight { gap: 8px; }
+.tabs { gap: 8px; }
 .bulk { position: sticky; top: 8px; z-index: 2; padding: 12px 16px; }
 .check { gap: 8px; font-weight: 500; }
 input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--brand); }
@@ -234,5 +300,5 @@ blockquote { margin: 0; padding: 10px 14px; border-left: 3px solid var(--accent)
 .reply { margin: 0; white-space: pre-wrap; }
 .small { font-size: 12px; }
 .over { color: var(--bad-ink); font-weight: 600; }
-.err { color: var(--bad-ink); }
+.err { color: var(--bad-ink); margin: 0; }
 </style>

@@ -206,6 +206,11 @@ class DB:
         with self.conn() as c:
             return c.execute("SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone()
 
+    def recent_lead(self, platform: str, kind: str, author: str, since_iso: str) -> bool:
+        with self.conn() as c:
+            return c.execute("SELECT 1 FROM leads WHERE platform=? AND kind=? AND author=? AND created_at>=?",
+                             (platform, kind, author, since_iso)).fetchone() is not None
+
     def update_lead(self, lead_id: int, **fields: Any) -> None:
         self._update("leads", lead_id, fields)
 

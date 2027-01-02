@@ -16,6 +16,8 @@ const MAP: Record<string, { label: string; icon: string; tone: string }> = {
   skipped: { label: 'Tidak relevan', icon: '–', tone: 'muted' },
   new: { label: 'Baru', icon: '◷', tone: 'info' },
   connected: { label: 'Terhubung', icon: '●', tone: 'ok' },
+  active: { label: 'Aktif', icon: '●', tone: 'ok' },
+  off: { label: 'Mati', icon: '–', tone: 'muted' },
   disconnected: { label: 'Belum login', icon: '!', tone: 'warn' },
 }
 const s = computed(() => MAP[props.status] ?? { label: props.status, icon: '•', tone: 'muted' })
