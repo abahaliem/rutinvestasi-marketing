@@ -44,6 +44,7 @@ server; lihat README.md.
   pribadi "aku pakai Rutinvestasi". Tahap awal murni edukasi: konten harian tidak boleh mengklaim
   pembaca/pengguna yang cerita ke kami (`guardrails.check_content`); balasan komentar boleh.
 - Link ke situs diberi UTM saat terbit (`src/rmkt/tracking.py`); payload tersimpan tetap tanpa UTM.
+  Postingan Facebook ditambah link artikel hari itu saat terbit (`pipeline._with_article_link`), tanpa AI.
   Metrik postingan (`src/rmkt/metrics.py`) hanya lewat API resmi; ringkasannya boleh masuk prompt AI
   sebagai acuan, bukan untuk menyalin kalimat.
 - Topik harian selang-seling (`generator.is_trend_day`): satu hari dari kalender `topics.py`, hari

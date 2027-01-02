@@ -177,6 +177,8 @@ def publish_one(db: DB, row) -> str:
                                              alt=img["alt"] if img else "",
                                              topic_tag=threads_topic(row["topic"]))[0]
     if ch in VIDEO_CHANNELS:
+        if ch == "facebook":
+            payload = {**payload, "caption": _with_article_link(db, day, payload["caption"])}
         if ch in ("facebook", "youtube"):  # link di caption Instagram tidak bisa diklik
             payload = {**payload, "caption": tag_caption(payload["caption"], ch, day)}
         caption = video_caption(payload)
@@ -198,6 +200,15 @@ def publish_one(db: DB, row) -> str:
         tags = [h.lstrip("#") for h in payload.get("hashtags", [])]
         return YouTubeClient(db).publish_short(path, payload["title"], caption, tags)
     raise ValueError(ch)
+
+
+def _with_article_link(db: DB, day: str, caption: str) -> str:
+    """Tambahkan link artikel hari yang sama, hanya bila artikelnya benar-benar sudah terbit di situs."""
+    url = next((r["external_id"] or "" for r in db.content_for_day(day)
+                if r["channel"] == "article" and r["status"] == "published"), "")
+    if not url.startswith("https://") or url in caption:
+        return caption
+    return f"{caption.rstrip()}\n\nBaca artikel lengkapnya: {url}"
 
 
 def _image_or_none(db: DB, day: str) -> dict | None:
