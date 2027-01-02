@@ -8,8 +8,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .config import get_settings
-from .content.generator import (CHANNEL_PLATFORM, THREADS_CHANNELS, THREADS_EXTRA, VIDEO_CHANNELS, generate_daily,
-                                generate_threads_extra, threads_topic, video_caption)
+from .content.generator import (CHANNEL_PLATFORM, NOON_CHANNELS, NOON_SCRIPT, THREADS_CHANNELS, THREADS_EXTRA,
+                                VIDEO_CHANNELS, VIDEO_NOON, generate_daily, generate_threads_extra, threads_topic,
+                                video_caption)
 from .content.image import ensure_image, ensure_portrait, image_path, load_brief, public_url, render_image, save_brief
 from .db import DB
 from .notify import telegram
@@ -28,19 +29,31 @@ CHANNEL_LABEL = {
     "article": "Artikel", "x_thread": "Thread X", "tiktok": "Video TikTok", "threads": "Threads malam",
     "threads_pagi": "Threads pagi", "threads_siang": "Threads siang",
     "instagram": "Post Instagram", "facebook": "Post Facebook", "youtube": "YouTube Shorts",
+    "video_siang": "Naskah video siang", "instagram_siang": "Instagram siang", "facebook_siang": "Facebook siang",
 }
 
 
 ARTICLE_CHANNELS = frozenset({"article"})
-SOCIAL_CHANNELS = frozenset(CHANNEL_LABEL) - ARTICLE_CHANNELS - set(THREADS_EXTRA)
+SOCIAL_CHANNELS = frozenset(CHANNEL_LABEL) - ARTICLE_CHANNELS - set(THREADS_EXTRA) - set(VIDEO_NOON)
+NOON_VIDEO_CHANNELS = frozenset(NOON_CHANNELS)
+
+
+# Kanal berisi skrip yang dirender menjadi video.
+SCRIPT_CHANNELS = ("tiktok", NOON_SCRIPT)
 
 
 def publish_time(channel: str) -> str:
     """Jam terbit otomatis (WIB): artikel pagi, sosmed malam, Threads juga pagi dan siang."""
     s = get_settings()
     special = {"article": s.article_publish_at, "threads_pagi": s.threads_morning_at,
-               "threads_siang": s.threads_noon_at}
+               "threads_siang": s.threads_noon_at, **{ch: s.video_noon_at for ch in VIDEO_NOON}}
     return special.get(channel, s.content_publish_at)
+
+
+def upcoming(ch: str, day: date, now: datetime) -> bool:
+    """Jam terbit kanal ini belum lewat."""
+    hh, mm = map(int, publish_time(ch).split(":"))
+    return (day.isoformat(), hh, mm) > (now.date().isoformat(), now.hour, now.minute)
 
 
 def threads_slots(db: DB, day: date, now: datetime) -> list[str]:
@@ -48,25 +61,23 @@ def threads_slots(db: DB, day: date, now: datetime) -> list[str]:
     if not get_settings().threads_extra_posts or not db.load_token("threads"):
         return []
     done = {r["channel"] for r in db.content_for_day(day.isoformat(), "published")}
-
-    def upcoming(ch: str) -> bool:
-        hh, mm = map(int, publish_time(ch).split(":"))
-        return (day.isoformat(), hh, mm) > (now.date().isoformat(), now.hour, now.minute)
-    return [ch for ch in THREADS_EXTRA if ch not in done and upcoming(ch)]
+    return [ch for ch in THREADS_EXTRA if ch not in done and upcoming(ch, day, now)]
 
 
 def today() -> date:
     return datetime.now(get_settings().tz).date()
 
 
-def video_path(day: str) -> Path:
-    return get_settings().output_dir / "videos" / f"{day}.mp4"
+def video_path(day: str, channel: str = "tiktok") -> Path:
+    """Video malam dipakai bersama semua kanal video; kanal siang punya videonya sendiri."""
+    return get_settings().output_dir / "videos" / f"{day}{'-siang' if channel in VIDEO_NOON else ''}.mp4"
 
 
 def run_generate(db: DB, day: date | None = None) -> None:
     day = day or today()
-    ids = generate_daily(db, day)
-    slots = threads_slots(db, day, datetime.now(get_settings().tz))
+    now = datetime.now(get_settings().tz)
+    ids = generate_daily(db, day, noon=upcoming(NOON_SCRIPT, day, now))
+    slots = threads_slots(db, day, now)
     if slots:
         try:
             ids += generate_threads_extra(db, day, slots)
@@ -76,11 +87,11 @@ def run_generate(db: DB, day: date | None = None) -> None:
     rows = [db.content(i) for i in ids]
 
     for r in rows:
-        if r["channel"] == "tiktok" and r["status"] != "blocked":
+        if r["channel"] in SCRIPT_CHANNELS and r["status"] != "blocked":
             try:
-                p = video_path(r["day"])
+                p = video_path(r["day"], r["channel"])
                 p.parent.mkdir(parents=True, exist_ok=True)
-                render_day(json.loads(r["payload"]), r["day"], p)
+                render_day(json.loads(r["payload"]), r["day"], p, noon=r["channel"] == NOON_SCRIPT)
             except Exception as e:
                 log.exception("render video gagal")
                 db.update_content(r["id"], status="failed", error=f"render: {e}")
@@ -149,7 +160,7 @@ def _preview(row) -> str:
         return f"{p['title']}\n{p['meta_description']}"
     if row["channel"] == "x_thread" or row["channel"] in THREADS_CHANNELS:
         return "\n\n".join(p["posts"][:3]) + ("\n…" if len(p["posts"]) > 3 else "")
-    if row["channel"] == "tiktok":
+    if row["channel"] in SCRIPT_CHANNELS:
         return p["hook"] + "\n" + p["caption"]
     return (p.get("title", "") + "\n" + p["caption"]).strip()
 
@@ -182,7 +193,15 @@ def publish_one(db: DB, row) -> str:
         if ch in ("facebook", "youtube"):  # link di caption Instagram tidak bisa diklik
             payload = {**payload, "caption": tag_caption(payload["caption"], ch, day)}
         caption = video_caption(payload)
-        if ch in ("instagram", "facebook") and payload.get("format", "image") == "image":
+        path = None
+        if ch == "youtube" or payload.get("format", "image") == "video":
+            try:
+                path = ensure_video(db, day)
+            except Exception:
+                if ch == "youtube":
+                    raise
+                log.exception("video %s tidak tersedia; %s memakai gambar harian", day, ch)
+        if path is None:
             img = _image_or_none(db, day)
             if not img:
                 raise RuntimeError(f"gambar harian {day} tidak tersedia")
@@ -192,13 +211,18 @@ def publish_one(db: DB, row) -> str:
             if not image_url:
                 raise RuntimeError("gambar Instagram butuh DASHBOARD_PUBLIC_URL https")
             return InstagramClient(db).publish_photo(image_url, caption, alt=img["alt"])
-        path = ensure_video(db, day)
         if ch == "instagram":
             return InstagramClient(db).publish_reel(path, caption)
         if ch == "facebook":
             return FacebookClient(db).publish_video(path, payload["caption"][:255], caption)
         tags = [h.lstrip("#") for h in payload.get("hashtags", [])]
         return YouTubeClient(db).publish_short(path, payload["title"], caption, tags)
+    if ch == "instagram_siang":
+        return InstagramClient(db).publish_reel(ensure_video(db, day, NOON_SCRIPT), video_caption(payload))
+    if ch == "facebook_siang":
+        payload = {**payload, "caption": tag_caption(payload["caption"], ch, day)}
+        return FacebookClient(db).publish_video(ensure_video(db, day, NOON_SCRIPT), payload["caption"][:255],
+                                                video_caption(payload))
     raise ValueError(ch)
 
 
@@ -223,16 +247,18 @@ def _image_or_none(db: DB, day: str) -> dict | None:
     return {"path": path, "alt": (load_brief(db, day) or {}).get("alt_text", "")}
 
 
-def ensure_video(db: DB, day: str) -> Path:
-    """Video harian (dari skrip TikTok) dipakai bersama TikTok, Instagram, Facebook, dan YouTube."""
-    path = video_path(day)
-    if path.exists():
-        return path
-    rows = [r for r in db.content_for_day(day) if r["channel"] == "tiktok"]
+def ensure_video(db: DB, day: str, script: str = "tiktok") -> Path:
+    """Video dari skrip `script`. Skrip malam (TikTok) dipakai bersama TikTok, Instagram, Facebook, dan YouTube."""
+    rows = [r for r in db.content_for_day(day) if r["channel"] == script]
     if not rows:
         raise RuntimeError(f"tidak ada skrip video untuk {day}")
+    if rows[0]["status"] in ("blocked", "rejected"):
+        raise RuntimeError(f"skrip video {day} ditahan pemeriksa atau dibuang")
+    path = video_path(day, script)
+    if path.exists():
+        return path
     path.parent.mkdir(parents=True, exist_ok=True)  # mis. konten diblokir lalu disetujui manual
-    render_day(json.loads(rows[0]["payload"]), day, path)
+    render_day(json.loads(rows[0]["payload"]), day, path, noon=script == NOON_SCRIPT)
     return path
 
 
@@ -255,7 +281,7 @@ def run_publish(db: DB, day: date | None = None, *, channels: frozenset[str] | s
     day = day or today()
     done = []
     for row in db.content_for_day(day.isoformat(), status="approved"):
-        if channels is not None and row["channel"] not in channels:
+        if row["channel"] == NOON_SCRIPT or channels is not None and row["channel"] not in channels:
             continue
         platform = CHANNEL_PLATFORM.get(row["channel"])
         if platform and not db.load_token(platform):

@@ -1,7 +1,6 @@
 """Video musik: selang-seling harian, tanpa suara orang, teks cukup lama untuk dibaca."""
 import shutil
 import subprocess
-from datetime import date, timedelta
 from pathlib import Path
 
 import edge_tts
@@ -10,19 +9,6 @@ from PIL import Image
 
 from rmkt.config import get_settings
 from rmkt.video import mood, music, photos, render
-
-
-def test_music_alternates_daily_and_needs_tracks(monkeypatch, tmp_path):
-    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
-    days = [(date(2027, 1, 4) + timedelta(days=i)).isoformat() for i in range(6)]
-    assert [music.track_for(d, "tenang") for d in days] == [None] * 6  # belum ada lagu: semua memakai suara
-    (tmp_path / "music" / "tenang").mkdir(parents=True)
-    for n in "ab":
-        (tmp_path / "music" / "tenang" / f"{n}.mp3").write_bytes(b"x")
-    got = [music.track_for(d, "tenang") for d in days]
-    assert [bool(t) for t in got] in ([True, False] * 3, [False, True] * 3)
-    used = [t.name for t in got if t]
-    assert used[0] != used[1]  # lagunya bergantian
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="butuh ffmpeg")
@@ -87,7 +73,6 @@ def test_voice_is_retried_then_replaced_by_music(monkeypatch, tmp_path):
         return out
 
     monkeypatch.setattr(render, "render_video", fake_video)
-    monkeypatch.setattr(render, "track_for", lambda day, m: None)
     monkeypatch.setattr(render, "pick", lambda day, m: tmp_path / "lagu.mp3")
     render.render_day({"mood": "serius"}, "2027-01-05", tmp_path / "v.mp4")
     assert songs == [None, tmp_path / "lagu.mp3"]

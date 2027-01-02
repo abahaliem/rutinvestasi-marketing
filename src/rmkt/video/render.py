@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from ..brand import get_brand, hex_rgb
 from ..config import get_settings
 from . import mood, photos
-from .music import pick, track_for
+from .music import pick
 
 log = logging.getLogger(__name__)
 
@@ -315,11 +315,11 @@ def render_video(script: dict, out_path: Path, *, music: Path | None = None, voi
     return out_path
 
 
-def render_day(script: dict, day: str, out_path: Path) -> Path:
-    """Video harian: lagu atau pengisi suara dipilih dari tanggal dan suasana naskah."""
+def render_day(script: dict, day: str, out_path: Path, noon: bool = False) -> Path:
+    """Video siang memakai musik, video malam memakai suara orang. Lagu dan suara mengikuti tanggal dan suasana."""
     name = mood.of(script)
     try:
-        return render_video(script, out_path, music=track_for(day, name), voice=mood.voice_for(day))
+        return render_video(script, out_path, music=pick(day, name) if noon else None, voice=mood.voice_for(day))
     except VoiceUnavailable:
         song = pick(day, name)
         if not song:

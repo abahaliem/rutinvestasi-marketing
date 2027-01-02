@@ -28,6 +28,7 @@ const setTags = (e: Event) => {
 }
 
 // Instagram dan Facebook bisa terbit sebagai foto (gambar harian) atau video.
+const isNoonScript = computed(() => item.value?.channel === 'video_siang')
 const canBeImage = (ch: string) => ch === 'instagram' || ch === 'facebook'
 
 async function load() {
@@ -138,8 +139,8 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
         <button v-if="editable" class="btn small add" @click="draft.posts.push('')">+ Tambah post</button>
       </template>
 
-      <!-- TikTok -->
-      <template v-else-if="item.channel === 'tiktok'">
+      <!-- Skrip video: TikTok (malam) dan video siang -->
+      <template v-else-if="item.channel === 'tiktok' || isNoonScript">
         <video v-if="videoUrl" :src="videoUrl" controls playsinline class="video" />
         <p v-else class="muted">Video dirender otomatis saat konten dibuat atau sebelum terbit.</p>
         <div class="field"><label for="t-hook">Hook (2 detik pertama)</label>
@@ -167,7 +168,7 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
           </select></div>
         <template v-if="!asImage">
           <video v-if="videoUrl" :src="videoUrl" controls playsinline class="video" />
-          <p class="muted">Video sama dengan Video TikTok hari ini. Ubah narasi atau teks layar di konten TikTok.</p>
+          <p class="muted">{{ item.channel.endsWith('_siang') ? 'Ubah narasi atau teks layar di Naskah video siang.' : 'Video sama dengan Video TikTok hari ini. Ubah narasi atau teks layar di konten TikTok.' }}</p>
         </template>
         <div v-if="item.channel === 'youtube'" class="field"><label for="v-title">Judul
             <span :class="draft.title.length > 100 ? 'over' : 'muted'">({{ draft.title.length }}/100)</span></label>
@@ -184,7 +185,7 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
       <span class="spacer" />
       <button class="btn" :disabled="busy || !dirty" @click="save">Simpan</button>
       <button v-if="item.status !== 'approved'" class="btn" :disabled="busy || !!dirty || item.status === 'blocked'" @click="approve">Setujui</button>
-      <button class="btn primary" :disabled="busy || !!dirty || item.status === 'blocked'" @click="publishNow">Terbitkan sekarang</button>
+      <button v-if="!isNoonScript" class="btn primary" :disabled="busy || !!dirty || item.status === 'blocked'" @click="publishNow">Terbitkan sekarang</button>
     </div>
   </dialog>
 </template>

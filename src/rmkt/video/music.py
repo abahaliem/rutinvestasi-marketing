@@ -47,12 +47,7 @@ def tracks(mood: str) -> list[Path]:
 def pick(day: str, mood: str) -> Path | None:
     """Lagu bergiliran; None bila belum ada lagu."""
     found = tracks(mood)
-    return found[date.fromisoformat(day).toordinal() // 2 % len(found)] if found else None
-
-
-def track_for(day: str, mood: str) -> Path | None:
-    """Lagu untuk video musik hari itu, atau None bila hari itu giliran suara orang."""
-    return pick(day, mood) if date.fromisoformat(day).toordinal() % 2 else None
+    return found[date.fromisoformat(day).toordinal() % len(found)] if found else None
 
 
 def _download(client: httpx.Client, song: str, out: Path) -> bool:

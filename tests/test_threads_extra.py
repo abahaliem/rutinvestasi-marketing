@@ -146,7 +146,7 @@ def test_can_be_switched_off(db, monkeypatch):
 
 def test_extra_failure_does_not_fail_daily_content(db, monkeypatch):
     cid = db.upsert_content(DAY.isoformat(), "article", "t", {"title": "x"}, "approved", [])
-    monkeypatch.setattr(pipeline, "generate_daily", lambda db_, day: [cid])
+    monkeypatch.setattr(pipeline, "generate_daily", lambda db_, day, **k: [cid])
     monkeypatch.setattr(pipeline, "threads_slots", lambda *a: ["threads_pagi"])
 
     def boom(*a):

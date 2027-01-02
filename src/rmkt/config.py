@@ -89,7 +89,9 @@ class Settings(BaseSettings):
     website_publish_token: str = ""
 
     # False: tanpa skrip dan render video. Instagram dan Facebook memakai gambar harian; TikTok dan YouTube dilewati.
+    # Dengan video aktif, Instagram dan Facebook mendapat dua video: jam ini (musik) dan malam (suara orang).
     video_enabled: bool = False
+    video_noon_at: str = "12:00"
     tts_voice: str = "id-ID-GadisNeural,id-ID-ArdiNeural"  # bergantian, dipisah koma
 
     # Foto stok untuk gambar konten (gratis: https://pixabay.com/api/docs/). Kosong = latar brand polos.

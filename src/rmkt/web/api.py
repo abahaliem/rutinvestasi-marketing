@@ -33,7 +33,7 @@ from ..publish import bluesky, oauth
 log = logging.getLogger(__name__)
 DIST = Path(__file__).resolve().parents[3] / "dashboard" / "dist"
 CHANNELS = generator.ALL_CHANNELS
-VIDEO_CHANNELS = ("tiktok", *generator.VIDEO_CHANNELS)
+VIDEO_CHANNELS = ("tiktok", *generator.VIDEO_CHANNELS, *generator.VIDEO_NOON)
 PLATFORMS = ("x", "tiktok", "threads", "instagram", "facebook", "youtube", "bluesky")
 # Bluesky memakai OAuth AT Protocol (modul publish/bluesky.py), bukan penyedia di oauth.PROVIDERS.
 ATPROTO_PLATFORMS = ("bluesky",)
@@ -134,7 +134,7 @@ def create_app(db: DB | None = None) -> FastAPI:
         d["issues"] = json.loads(r["issues"])
         if with_payload:
             d["payload"] = json.loads(r["payload"])
-            d["has_video"] = r["channel"] in VIDEO_CHANNELS and pipeline.video_path(r["day"]).exists()
+            d["has_video"] = r["channel"] in VIDEO_CHANNELS and pipeline.video_path(r["day"], r["channel"]).exists()
             d["video_enabled"] = get_settings().video_enabled
             d["has_image"] = (r["channel"] in generator.IMAGE_CHANNELS
                               and content_image.image_path(r["day"]).exists())
@@ -215,6 +215,7 @@ def create_app(db: DB | None = None) -> FastAPI:
                          "article_publish_at": s.article_publish_at,
                          "threads_extra_at": ([s.threads_morning_at, s.threads_noon_at]
                                               if s.threads_extra_posts else []),
+                         "video_noon_at": s.video_noon_at if s.video_enabled else "",
                          "auto_publish": s.content_auto_publish},
         }
 
@@ -251,8 +252,8 @@ def create_app(db: DB | None = None) -> FastAPI:
             raise HTTPException(422, f"format konten tidak lengkap: {e}")
         status = "blocked" if generator.blocking_issues(issues) else ("approved" if r["status"] == "approved" else "draft")
         db.update_content(content_id, payload=body.payload, issues=issues, status=status, error=None)
-        if r["channel"] == "tiktok":
-            pipeline.video_path(r["day"]).unlink(missing_ok=True)  # dirender ulang saat terbit
+        if r["channel"] in pipeline.SCRIPT_CHANNELS:
+            pipeline.video_path(r["day"], r["channel"]).unlink(missing_ok=True)  # dirender ulang saat terbit
         return row_dict(db.content(content_id), with_payload=True)
 
     @app.post("/api/content/{content_id}/approve", dependencies=auth)
@@ -274,6 +275,8 @@ def create_app(db: DB | None = None) -> FastAPI:
     @app.post("/api/content/{content_id}/publish", dependencies=auth)
     def publish_now(content_id: int):
         r = get_content(content_id)
+        if r["channel"] == generator.NOON_SCRIPT:
+            raise HTTPException(409, "naskah ini terbit lewat Instagram siang dan Facebook siang")
         if r["status"] not in ("approved", "failed", "draft", "blocked"):
             raise HTTPException(409, f"status {r['status']} tidak bisa diterbitkan")
         db.update_content(content_id, status="approved")
@@ -282,7 +285,7 @@ def create_app(db: DB | None = None) -> FastAPI:
     @app.get("/api/content/{content_id}/video", dependencies=auth)
     def video(content_id: int):
         r = get_content(content_id)
-        p = pipeline.video_path(r["day"])
+        p = pipeline.video_path(r["day"], r["channel"])
         if r["channel"] not in VIDEO_CHANNELS or not p.exists():
             raise HTTPException(404, "video belum ada")
         return FileResponse(p, media_type="video/mp4")

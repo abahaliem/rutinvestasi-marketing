@@ -30,6 +30,7 @@ def main(argv: list[str] | None = None) -> None:
     dsh.add_argument("--port", type=int, default=8081)
     sub.add_parser("brand", help="unduh/cek aset brand (warna, logo, font Poppins)")
     sub.add_parser("musik", help="unduh lagu latar video (FreePD, CC0)")
+    sub.add_parser("foto", help="unduh foto latar video (Pixabay) ke server")
     v = sub.add_parser("video", help="render ulang video dari konten tiktok")
     v.add_argument("--day", type=date.fromisoformat)
     args = p.parse_args(argv)
@@ -80,6 +81,11 @@ def main(argv: list[str] | None = None) -> None:
             print(f"{name}: {len(music.tracks(name))} lagu")
         if failed:
             raise SystemExit(f"gagal: {', '.join(failed)}. Jalankan lagi untuk mencoba ulang.")
+    elif args.cmd == "foto":
+        from .video import photos
+        if failed := photos.sync():
+            raise SystemExit(f"{len(failed)} foto gagal: {failed}. Jalankan lagi untuk mencoba ulang.")
+        print("semua foto latar tersimpan")
     elif args.cmd == "video":
         from .pipeline import today, video_path
         from .video.render import render_day

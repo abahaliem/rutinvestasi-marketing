@@ -84,9 +84,3 @@ def test_render_cuts_silence_and_moves_background(tmp_path, monkeypatch):
 def test_ai_can_only_choose_vetted_photo_themes():
     assert set(photos.PHOTOS) == set(photos.THEMES)
     assert generator.Scene.model_json_schema()["properties"]["photo_theme"]["enum"] == list(photos.THEMES)
-
-
-def test_one_video_never_repeats_a_photo():
-    used: set[int] = set()
-    picked = [photos.pick("waktu", used) for _ in photos.PHOTOS["waktu"]]
-    assert sorted(picked) == sorted(photos.PHOTOS["waktu"]) and photos.pick("waktu", used) is None

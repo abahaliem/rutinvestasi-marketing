@@ -12,7 +12,7 @@ from .config import get_settings
 
 # utm_source per kanal. TikTok dan Instagram tidak ada di sini: link di caption tidak bisa diklik.
 SOURCE = {"x_thread": "x", "threads": "threads", "threads_pagi": "threads", "threads_siang": "threads",
-          "facebook": "facebook", "youtube": "youtube"}
+          "facebook": "facebook", "facebook_siang": "facebook", "youtube": "youtube"}
 TRAILING = ".,;:!?)]}'\""
 
 

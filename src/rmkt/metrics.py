@@ -140,6 +140,8 @@ FETCHERS: dict[str, tuple[str, Callable[[DB, str], Metric]]] = {
     "threads_siang": ("threads", threads_metrics),
     "instagram": ("instagram", instagram_metrics),
     "facebook": ("facebook", facebook_metrics),
+    "instagram_siang": ("instagram", instagram_metrics),
+    "facebook_siang": ("facebook", facebook_metrics),
     "youtube": ("youtube", youtube_metrics),
     "tiktok": ("tiktok", tiktok_metrics),
 }
