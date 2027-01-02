@@ -97,6 +97,9 @@ server; lihat README.md.
   Threads keyword search, YouTube search + komentar, Instagram hashtag. Tanpa scraping. Yang dicari: curhat soal
   mencatat investasi dan pertanyaan dasar pemula (`search.is_candidate` lalu `hunter.score_post`). YouTube membaca
   video yang komentarnya ramai. Draft yang melanggar guardrails tidak bisa dikirim (dashboard maupun Telegram) sebelum diedit.
+  Balasan YouTube tidak boleh memuat alamat situs (`guardrails.check_no_links`): dua balasan berisi `ojk.go.id`
+  hilang setelah terkirim. Balasan di video orang lain berjeda 5 menit lewat status `queued` (`hunter.approve`,
+  `hunter.send_queued`); jangan memanggil `send_reply` langsung dari tombol.
   Telegram paling banyak 3 lead per platform per putaran, sisanya diringkas. Facebook dan
   TikTok tidak didukung karena tidak ada API resmi.
 - Balasan otomatis hanya untuk orang yang me-mention/membalas akun kita atau berkomentar di postingan

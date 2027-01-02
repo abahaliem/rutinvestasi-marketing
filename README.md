@@ -34,7 +34,8 @@ Mesin pemasaran otomatis Rutinvestasi. Berjalan terus di server dan setiap hari:
 6. **Pantau influencer (setiap 2 jam):** isi daftar akun/channel investasi di menu Lead (YouTube,
    Threads, X, Bluesky). Sistem membaca postingan baru mereka, menyiapkan satu komentar dari akun kita yang
    menambah nilai, dan draft balasan untuk komentar orang yang relevan. Semua menunggu persetujuan;
-   di menu Lead bisa dipilih banyak lalu **Kirim yang dipilih** sekaligus.
+   di menu Lead bisa dipilih banyak lalu **Kirim yang dipilih** sekaligus. Khusus YouTube, balasan di video
+   orang lain dikirim satu per satu dengan jeda 5 menit (tab **Antrean**, bisa dibatalkan).
 7. **Setiap 6 jam:** mengambil metrik postingan 30 hari terakhir lewat API resmi (tayangan, suka,
    komentar, bagikan, simpan) dari X, Threads, Instagram, Facebook, YouTube, dan TikTok. Topik yang
    paling dan paling sedikit direspons ikut dikirim ke AI sebagai acuan konten berikutnya (mulai

@@ -342,13 +342,13 @@ def create_app(db: DB | None = None) -> FastAPI:
     def send_lead(lead_id: int):
         if issues := lead_issues(get_lead(lead_id)):
             raise HTTPException(422, "Perbaiki draft dulu: " + "; ".join(issues))
-        msg = hunter.send_reply(db, lead_id)
+        msg = hunter.approve(db, lead_id)
         return {"message": msg, "lead": dict(db.lead(lead_id))}
 
     # Kirim/lewati banyak sekaligus. Tetap persetujuan manusia: hanya id yang dipilih di dashboard.
     @app.post("/api/leads-bulk/send", dependencies=auth)
     def bulk_send(body: LeadBulk):
-        results = []
+        results, sent, queued = [], 0, 0
         for lead_id in body.ids[:50]:
             r = db.lead(lead_id)
             if r is None or r["status"] != "pending":
@@ -361,11 +361,22 @@ def create_app(db: DB | None = None) -> FastAPI:
                 results.append({"id": lead_id, "ok": False, "message": "perbaiki draft dulu: " + "; ".join(issues)})
                 continue
             try:
-                msg = hunter.send_reply(db, lead_id)
+                msg = hunter.approve(db, lead_id)
             except Exception as e:
                 msg = f"gagal: {str(e)[:200]}"
-            results.append({"id": lead_id, "ok": db.lead(lead_id)["status"] == "replied", "message": msg})
-        return {"sent": sum(r["ok"] for r in results), "results": results}
+            state = db.lead(lead_id)["status"]
+            sent += state == "replied"
+            queued += state == "queued"
+            results.append({"id": lead_id, "ok": state in ("replied", "queued"), "message": msg})
+        return {"sent": sent, "queued": queued, "results": results}
+
+    @app.post("/api/leads/{lead_id}/unqueue", dependencies=auth)
+    def unqueue_lead(lead_id: int):
+        """Batalkan balasan yang masih antre; kembali ke daftar menunggu."""
+        if get_lead(lead_id)["status"] != "queued":
+            raise HTTPException(409, "tidak ada di antrean")
+        db.update_lead(lead_id, status="pending")
+        return dict(db.lead(lead_id))
 
     @app.post("/api/leads-bulk/skip", dependencies=auth)
     def bulk_skip(body: LeadBulk):

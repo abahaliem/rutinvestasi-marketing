@@ -21,7 +21,6 @@ from typing import Callable
 
 import httpx
 
-from .. import guardrails
 from ..config import get_settings
 from ..db import DB
 from ..notify import telegram
@@ -146,9 +145,7 @@ def _draft(db: DB, platform: str, kind: str, item_id: str, url: str, author: str
         return False
     reply = hunter.draft_reply(author, text, kind)
     draft = reply.text.strip()[:REPLY_LIMIT[platform]]
-    issues = guardrails.check_text(draft)
-    if platform == "x":
-        issues += guardrails.check_x_posts([draft])
+    issues = hunter.draft_issues(platform, draft)
     note = (" · ditahan: " + "; ".join(issues)) if issues else ""
     db.update_lead(lead_id, status="pending", score=score, reason=reason + note, draft=draft)
     return True

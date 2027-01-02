@@ -142,6 +142,8 @@ def _handle(db: DB, platform: str, row, c: dict, limit: int) -> None:
         return
     text = r.text.strip()[:limit]
     issues = guardrails.check_text(text) if text else ["balasan kosong"]
+    if platform == "youtube":
+        issues += guardrails.check_no_links(text)
     db.update_lead(lead_id, status="pending", reason=r.reason, draft=text)
 
     label = PLATFORM_LABEL[platform]
