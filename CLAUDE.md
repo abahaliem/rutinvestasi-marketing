@@ -57,7 +57,9 @@ server; lihat README.md.
   dipasang di post pertama saat terbit, tanpa AI. Metrik komentar Threads tidak menghitung balasan sendiri.
 - Threads terbit 3 kali sehari: `threads_pagi` dan `threads_siang` (satu postingan pendek tanpa gambar,
   `generator.generate_threads_extra`) serta `threads` malam dari paket harian. Topik tambahan tidak
-  ditandai di `used_topics`, supaya jatah topik artikel tidak habis.
+  ditandai di `used_topics`, supaya jatah topik artikel tidak habis. Keduanya memakai berita hangat bila
+  ada yang cocok; berita yang sudah dipakai hari itu tidak ditawarkan lagi. Cadangannya kalender topik.
+- Laporan pengikut harian ke Telegram: `src/rmkt/followers.py` (`FOLLOWER_*`), hanya dari API resmi.
 - Video (`VIDEO_ENABLED`): dua per hari di Instagram dan Facebook, ditulis di panggilan AI yang sama dengan paket
   harian (`generator.FullPack`). Siang (`VIDEO_NOON_AT`): `video_siang` + caption `instagram_siang`/`facebook_siang`,
   topik lain dari kalender, versi musik. Malam: skrip `tiktok`, topik utama, suara orang. Skrip yang ditahan

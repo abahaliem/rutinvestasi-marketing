@@ -85,7 +85,8 @@ Jangan memilih topik yang hanya bisa dikaitkan ke uang secara dipaksakan (olahra
 politik, bencana, atau kriminal tanpa sisi keuangan yang jelas). Jangan memilih topik tentang
 pejabat, partai, atau pemilu, walaupun menyangkut uang (mis. harta kekayaan pejabat). Jangan memilih topik yang
 membutuhkan ajakan membeli/menjual efek tertentu, atau yang beritanya tentang dugaan pelanggaran
-perusahaan, emiten, atau orang tertentu (mis. manipulasi harga saham suatu emiten). Jangan memilih topik yang sudah dipakai.
+perusahaan, emiten, atau orang tertentu (mis. manipulasi harga saham suatu emiten). Jangan memilih topik yang
+sudah dipakai, termasuk peristiwa yang sama dengan judul berbeda.
 
 Tulis `topic` sebagai sudut edukasi, bukan judul berita. Contoh: "Pelajaran investasi jangka
 panjang dari Warren Buffett", bukan "Warren Buffett meninggal". Bila tidak ada yang cocok,
