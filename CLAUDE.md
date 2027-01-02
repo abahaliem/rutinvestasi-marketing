@@ -62,7 +62,8 @@ server; lihat README.md.
   harian (`generator.FullPack`). Siang (`VIDEO_NOON_AT`): `video_siang` + caption `instagram_siang`/`facebook_siang`,
   topik lain dari kalender, versi musik. Malam: skrip `tiktok`, topik utama, suara orang. Skrip yang ditahan
   pemeriksa tidak pernah jadi video; malam diganti gambar harian bila gambar itu belum terbit pagi, siang
-  dilewati. Pagi (`IMAGE_MORNING_AT`): gambar harian dengan caption sendiri, `instagram_pagi`/`facebook_pagi`. Mati: gambar harian saja,
+  dilewati. Pagi (`IMAGE_MORNING_AT`): gambar harian dengan caption sendiri, `instagram_pagi`/`facebook_pagi`.
+  Video lebih tua dari `VIDEO_KEEP_DAYS` (14) dihapus tiap 03:10 (`pipeline.clean_videos`). Mati: gambar harian saja,
   TikTok dan YouTube dilewati (`generator.active_channels`).
   Naskah video (`generator.check_channel`): narasi di atas 55 detik hanya memicu tulis ulang, nominal samar
   ("ratusan juta") menahan video. Teks mengikuti waktu kata dari edge-tts; foto latar hanya

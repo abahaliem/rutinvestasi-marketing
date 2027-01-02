@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .config import get_settings
@@ -74,6 +74,23 @@ def today() -> date:
 def video_path(day: str, channel: str = "tiktok") -> Path:
     """Video malam dipakai bersama semua kanal video; kanal siang punya videonya sendiri."""
     return get_settings().output_dir / "videos" / f"{day}{'-siang' if channel in VIDEO_NOON else ''}.mp4"
+
+
+def clean_videos() -> int:
+    """Hapus video harian yang lebih tua dari VIDEO_KEEP_DAYS. Hanya file bernama tanggal; yang lain dibiarkan."""
+    limit = today() - timedelta(days=get_settings().video_keep_days)
+    removed = 0
+    for path in (get_settings().output_dir / "videos").glob("*.mp4"):
+        try:
+            day = date.fromisoformat(path.stem.removesuffix("-siang"))
+        except ValueError:
+            continue
+        if day < limit:
+            path.unlink()
+            removed += 1
+    if removed:
+        log.info("%s video lama dihapus", removed)
+    return removed
 
 
 def run_generate(db: DB, day: date | None = None) -> None:
