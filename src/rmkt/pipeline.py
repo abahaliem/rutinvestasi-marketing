@@ -10,7 +10,7 @@ from pathlib import Path
 from .config import get_settings
 from .content.generator import (CHANNEL_PLATFORM, THREADS_CHANNELS, THREADS_EXTRA, VIDEO_CHANNELS, generate_daily,
                                 generate_threads_extra, threads_topic, video_caption)
-from .content.image import ensure_image, image_path, load_brief, public_url, render_image, save_brief
+from .content.image import ensure_image, ensure_portrait, image_path, load_brief, public_url, render_image, save_brief
 from .db import DB
 from .notify import telegram
 from .publish import website
@@ -88,8 +88,11 @@ def run_generate(db: DB, day: date | None = None) -> None:
     brief = load_brief(db, day.isoformat())
     if brief:
         try:
-            image_path(day.isoformat()).unlink(missing_ok=True)
+            for portrait in (False, True):
+                image_path(day.isoformat(), portrait).unlink(missing_ok=True)
             save_brief(db, day.isoformat(), render_image(brief, image_path(day.isoformat())))
+            if any(r["channel"] == "instagram" for r in rows):
+                ensure_portrait(db, day.isoformat())
         except Exception:
             log.exception("render gambar gagal; konten terbit tanpa gambar")
 
@@ -183,7 +186,7 @@ def publish_one(db: DB, row) -> str:
                 raise RuntimeError(f"gambar harian {day} tidak tersedia")
             if ch == "facebook":
                 return FacebookClient(db).publish_photo(img, caption)
-            image_url = public_url(db, day)
+            image_url = public_url(db, day, portrait=ensure_portrait(db, day) is not None)
             if not image_url:
                 raise RuntimeError("gambar Instagram butuh DASHBOARD_PUBLIC_URL https")
             return InstagramClient(db).publish_photo(image_url, caption, alt=img["alt"])

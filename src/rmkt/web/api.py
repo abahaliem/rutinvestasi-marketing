@@ -290,18 +290,19 @@ def create_app(db: DB | None = None) -> FastAPI:
     @app.get("/api/content/{content_id}/image", dependencies=auth)
     def content_image_file(content_id: int):
         r = get_content(content_id)
-        p = content_image.image_path(r["day"])
+        p = content_image.image_path(r["day"], portrait=r["channel"] == "instagram")
+        if not p.exists():  # Instagram memakai versi melebar bila versi tegak belum ada
+            p = content_image.image_path(r["day"])
         if r["channel"] not in generator.IMAGE_CHANNELS or not p.exists():
             raise HTTPException(404, "gambar belum ada")
         return FileResponse(p, media_type="image/jpeg")
 
-    # Gambar publik untuk Threads (mengambil gambar lewat URL). Nama file acak per hari,
+    # Gambar publik untuk Threads dan Instagram (mengambil gambar lewat URL). Nama file acak per hari,
     # hanya gambar yang terdaftar yang bisa diakses.
     @app.get("/media/{name}", include_in_schema=False)
     def public_media(name: str):
-        day = db.get(f"media:{name}")
-        p = content_image.image_path(day) if day else None
-        if not p or not p.exists():
+        p = content_image.public_file(db, name)
+        if not p:
             raise HTTPException(404, "tidak ada")
         return FileResponse(p, media_type="image/jpeg")
 
