@@ -76,7 +76,8 @@ onUnmounted(() => {
   if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
   if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
 })
-const asImage = computed(() => !!item.value && canBeImage(item.value.channel) && (draft.value?.format ?? 'image') === 'image')
+const asImage = computed(() => !!item.value && (item.value.channel.endsWith('_pagi') && !isThreads.value
+  || canBeImage(item.value.channel) && (draft.value?.format ?? 'image') === 'image'))
 const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'].includes(item.value.channel) || asImage.value)
 </script>
 
@@ -100,11 +101,11 @@ const showImage = computed(() => item.value && ['article', 'x_thread', 'threads'
       <p v-if="item.error" class="issues">Error terakhir: {{ item.error }}</p>
       <p v-if="item.external_id" class="muted">ID/URL terbit: {{ item.external_id }}</p>
 
-      <figure v-if="showImage" class="cover" :class="{ portrait: item.channel === 'instagram' }">
+      <figure v-if="showImage" class="cover" :class="{ portrait: item.channel.startsWith('instagram') }">
         <img v-if="imageUrl" :src="imageUrl" :alt="item.image?.alt_text || ''" />
         <p v-else class="muted">Gambar dibuat otomatis saat konten dibuat.</p>
         <figcaption v-if="item.image" class="muted">
-          <template v-if="item.channel === 'instagram'">Versi tegak khusus Instagram.</template>
+          <template v-if="item.channel.startsWith('instagram')">Versi tegak khusus Instagram.</template>
           <template v-else>Gambar dipakai bersama artikel, X, Threads, dan Facebook.</template>
           <span v-if="item.image.alt_text"> Teks alternatif: {{ item.image.alt_text }}</span>
           <span v-if="item.image.credit"> · {{ item.image.credit }}</span>

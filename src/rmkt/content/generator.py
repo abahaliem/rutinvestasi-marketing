@@ -92,7 +92,12 @@ class ContentPack(BaseModel):
 
 
 class FullPack(ContentPack):
-    """Paket harian + video siang (topik lain), ditulis di panggilan AI yang sama supaya hemat token."""
+    """Paket harian + gambar pagi dan video siang, ditulis di panggilan AI yang sama supaya hemat token."""
+    instagram_pagi: VideoCopy = Field(description="Instagram untuk gambar harian (pagi), topik hari ini: 2-3 kalimat "
+                                                  "dengan pembuka dan sudut yang berbeda dari caption `instagram`, "
+                                                  "8-12 hashtag")
+    facebook_pagi: VideoCopy = Field(description="Page untuk gambar harian (pagi), topik hari ini: 2-4 kalimat dengan "
+                                                 "pembuka dan pertanyaan yang berbeda dari caption `facebook`, 1-3 hashtag")
     video_siang: TikTokScript
     instagram_siang: VideoCopy = Field(description="Instagram untuk video siang: caption 2-3 kalimat, 8-12 hashtag")
     facebook_siang: VideoCopy = Field(description="Page untuk video siang: caption 2-4 kalimat + pertanyaan, 1-3 hashtag")
@@ -196,7 +201,8 @@ def _system() -> str:
 
 PART_LABEL = {"image": "gambar", "article": "artikel", "x_thread": "thread X", "threads": "thread Threads",
               "tiktok": "skrip video", "instagram": "caption Instagram", "facebook": "caption Facebook",
-              "youtube": "judul dan deskripsi YouTube", "video_siang": "skrip video siang",
+              "youtube": "judul dan deskripsi YouTube", "instagram_pagi": "caption Instagram pagi",
+              "facebook_pagi": "caption Facebook pagi", "video_siang": "skrip video siang",
               "instagram_siang": "caption Instagram siang", "facebook_siang": "caption Facebook siang"}
 
 
@@ -228,14 +234,17 @@ THREADS_CHANNELS = ("threads", *THREADS_EXTRA)
 NOON_SCRIPT = "video_siang"
 NOON_CHANNELS = ("instagram_siang", "facebook_siang")
 VIDEO_NOON = (NOON_SCRIPT, *NOON_CHANNELS)
-ALL_CHANNELS = CHANNELS + THREADS_EXTRA + VIDEO_NOON
+# Gambar harian di Instagram dan Facebook pagi hari, karena postingan malamnya video.
+MORNING_CHANNELS = ("instagram_pagi", "facebook_pagi")
+ALL_CHANNELS = CHANNELS + THREADS_EXTRA + MORNING_CHANNELS + VIDEO_NOON
 # Kanal yang menyertakan gambar harian saat terbit.
-IMAGE_CHANNELS = ("article", "x_thread", "threads", "instagram", "facebook")
+IMAGE_CHANNELS = ("article", "x_thread", "threads", "instagram", "facebook", *MORNING_CHANNELS)
 THREADS_LIMIT = 500
 # Kanal -> akun yang harus login. Artikel ke website tidak butuh login sosmed.
 CHANNEL_PLATFORM = {"x_thread": "x", "tiktok": "tiktok", "threads": "threads",
                     "instagram": "instagram", "facebook": "facebook", "youtube": "youtube",
                     "instagram_siang": "instagram", "facebook_siang": "facebook",
+                    "instagram_pagi": "instagram", "facebook_pagi": "facebook",
                     **{ch: "threads" for ch in THREADS_EXTRA}}
 
 
@@ -259,6 +268,13 @@ def noon_channels(db: DB) -> list[str]:
         return []
     logged = [ch for ch in NOON_CHANNELS if db.load_token(CHANNEL_PLATFORM[ch])]
     return [NOON_SCRIPT, *logged] if logged else []
+
+
+def morning_channels(db: DB) -> list[str]:
+    """Kanal gambar pagi. Tanpa video, gambar harian sudah menjadi postingan malam."""
+    if not get_settings().video_enabled:
+        return []
+    return [ch for ch in MORNING_CHANNELS if db.load_token(CHANNEL_PLATFORM[ch])]
 
 
 def noon_topic(day: date, main_topic: str) -> str:
@@ -343,8 +359,8 @@ def video_seconds(script: dict) -> float:
 def check_channel(channel: str, payload: dict, *, used_keywords: Iterable[str] = (),
                   blog_slugs: Iterable[str] = ()) -> list[str]:
     """Periksa satu kanal (dipakai juga saat konten diedit dari dashboard)."""
-    if channel in VIDEO_NOON:  # aturan sama dengan kanal malamnya
-        channel = "tiktok" if channel == NOON_SCRIPT else channel.removesuffix("_siang")
+    if channel in MORNING_CHANNELS + VIDEO_NOON:  # aturan sama dengan kanal malamnya
+        channel = "tiktok" if channel == NOON_SCRIPT else channel.removesuffix("_siang").removesuffix("_pagi")
     if channel == "article":
         issues = guardrails.check_content(
             f"{payload['title']}\n{payload['meta_description']}\n{payload['markdown']}")
@@ -419,6 +435,9 @@ def pack_payloads(pack: BaseModel) -> dict[str, dict]:
     if "youtube" in has:
         yt = pack.youtube
         out["youtube"] = {"title": shorts_title(yt.title), "caption": yt.description, "hashtags": yt.hashtags}
+    for ch in MORNING_CHANNELS:
+        if ch in has:
+            out[ch] = getattr(pack, ch).model_dump() | {"format": "image"}
     for ch in VIDEO_NOON:
         if ch in has:
             out[ch] = getattr(pack, ch).model_dump() | ({"format": "video"} if ch != NOON_SCRIPT else {})
@@ -637,10 +656,11 @@ def _edit(pack: BaseModel, channels: list[str], facts: str, check) -> BaseModel:
     return _tidy(pack)
 
 
-def generate_daily(db: DB, day: date, *, max_attempts: int = 3, noon: bool = True) -> list[int]:
+def generate_daily(db: DB, day: date, *, max_attempts: int = 3, morning: bool = True,
+                   noon: bool = True) -> list[int]:
     """Buat paket konten hari `day` dan simpan per kanal. Mengembalikan id baris content.
 
-    `noon=False`: tanpa video siang, mis. jam terbitnya sudah lewat."""
+    `morning=False` / `noon=False`: tanpa gambar pagi / video siang, mis. jam terbitnya sudah lewat."""
     pillar, topic, headlines, source_urls = pick_daily_topic(db, day, news.fetch_news())
     from ..metrics import prompt_insight  # impor di sini: metrics mengimpor klien semua platform
     insight = prompt_insight(db)
@@ -652,7 +672,7 @@ def generate_daily(db: DB, day: date, *, max_attempts: int = 3, noon: bool = Tru
     channels = active_channels(db)
     extra = noon_channels(db) if noon else []
     other_topic = noon_topic(day, topic) if extra else ""
-    channels += extra
+    channels += (morning_channels(db) if morning else []) + extra
     model = pack_model(channels)
     prompt = build_prompt(pillar, topic, headlines, insight, seo_context, parts=list(model.model_fields),
                           threads=threads_brief(day) if "threads" in channels else "", noon=other_topic)

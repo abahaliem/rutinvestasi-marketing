@@ -90,9 +90,11 @@ def main() -> None:
             sched.add_job(_safe(db, f"publish_{ch}", _publish, db, frozenset({ch})), CronTrigger(hour=hh, minute=mm),
                           id=f"publish_{ch}", misfire_grace_time=3600, coalesce=True)
     if s.video_enabled:
-        hh, mm = map(int, s.video_noon_at.split(":"))
-        sched.add_job(_safe(db, "publish_video_siang", _publish, db, pipeline.NOON_VIDEO_CHANNELS),
-                      CronTrigger(hour=hh, minute=mm), id="publish_video_siang", misfire_grace_time=3600, coalesce=True)
+        for name, at, channels in (("publish_gambar_pagi", s.image_morning_at, pipeline.MORNING_IMAGE_CHANNELS),
+                                   ("publish_video_siang", s.video_noon_at, pipeline.NOON_VIDEO_CHANNELS)):
+            hh, mm = map(int, at.split(":"))
+            sched.add_job(_safe(db, name, _publish, db, channels), CronTrigger(hour=hh, minute=mm), id=name,
+                          misfire_grace_time=3600, coalesce=True)
     sched.add_job(_safe(db, "mentions", hunter.scan_mentions, db), "interval", minutes=15, id="mentions",
                   coalesce=True, max_instances=1)
     sched.add_job(_safe(db, "comments", comments.scan_comments, db), "interval", minutes=15, id="comments",

@@ -61,7 +61,8 @@ server; lihat README.md.
 - Video (`VIDEO_ENABLED`): dua per hari di Instagram dan Facebook, ditulis di panggilan AI yang sama dengan paket
   harian (`generator.FullPack`). Siang (`VIDEO_NOON_AT`): `video_siang` + caption `instagram_siang`/`facebook_siang`,
   topik lain dari kalender, versi musik. Malam: skrip `tiktok`, topik utama, suara orang. Skrip yang ditahan
-  pemeriksa tidak pernah jadi video; malam diganti gambar harian, siang dilewati. Mati: gambar harian saja,
+  pemeriksa tidak pernah jadi video; malam diganti gambar harian bila gambar itu belum terbit pagi, siang
+  dilewati. Pagi (`IMAGE_MORNING_AT`): gambar harian dengan caption sendiri, `instagram_pagi`/`facebook_pagi`. Mati: gambar harian saja,
   TikTok dan YouTube dilewati (`generator.active_channels`).
   Naskah video (`generator.check_channel`): narasi di atas 55 detik hanya memicu tulis ulang, nominal samar
   ("ratusan juta") menahan video. Teks mengikuti waktu kata dari edge-tts; foto latar hanya

@@ -157,6 +157,11 @@ def _handle(db: DB, platform: str, row, c: dict, limit: int) -> None:
     )
 
 
+# Kanal yang komentarnya dipantau; awalan sebelum "_" adalah platformnya.
+WATCHED_CHANNELS = ("threads", "threads_pagi", "threads_siang", "instagram", "instagram_pagi", "instagram_siang",
+                    "facebook", "facebook_pagi", "facebook_siang", "youtube")
+
+
 def scan_comments(db: DB) -> None:
     """Periksa komentar baru di postingan yang terbit dalam COMMENT_WATCH_DAYS hari terakhir."""
     s = get_settings()
@@ -164,8 +169,7 @@ def scan_comments(db: DB) -> None:
     with db.conn() as conn:
         rows = list(conn.execute(
             "SELECT * FROM content WHERE status='published' AND external_id IS NOT NULL AND day>=? "
-            "AND channel IN ('threads','threads_pagi','threads_siang','instagram','instagram_siang',"
-            "'facebook','facebook_siang','youtube') ORDER BY day DESC", (since,)))
+            f"AND channel IN ({','.join('?' * len(WATCHED_CHANNELS))}) ORDER BY day DESC", (since, *WATCHED_CHANNELS)))
     for row in rows:
         platform, fetch, _, limit = SOURCES[row["channel"].split("_")[0]]  # threads_pagi -> threads
         if not db.load_token(platform):

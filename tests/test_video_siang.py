@@ -37,7 +37,8 @@ def _ai(monkeypatch, **override):
     """Ganti panggilan AI; kembalikan daftar (prompt, skema)."""
     calls = []
     caption = {"caption": "Mulai dari kecil dulu", "hashtags": ["investasi"]}
-    data = {**_pack().model_dump(), "video_siang": SCRIPT, "instagram_siang": caption, "facebook_siang": caption, **override}
+    data = {**_pack().model_dump(), "video_siang": SCRIPT, "instagram_siang": caption,
+            "facebook_siang": caption, "instagram_pagi": caption, "facebook_pagi": caption, **override}
 
     def fake(system, prompt, model, **kw):
         calls.append((prompt, model))
