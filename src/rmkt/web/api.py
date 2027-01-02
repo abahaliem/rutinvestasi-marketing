@@ -215,6 +215,7 @@ def create_app(db: DB | None = None) -> FastAPI:
                          "article_publish_at": s.article_publish_at,
                          "threads_extra_at": ([s.threads_morning_at, s.threads_noon_at]
                                               if s.threads_extra_posts else []),
+                         "image_morning_at": s.image_morning_at if s.video_enabled else "",
                          "video_noon_at": s.video_noon_at if s.video_enabled else "",
                          "auto_publish": s.content_auto_publish},
         }
@@ -293,7 +294,7 @@ def create_app(db: DB | None = None) -> FastAPI:
     @app.get("/api/content/{content_id}/image", dependencies=auth)
     def content_image_file(content_id: int):
         r = get_content(content_id)
-        p = content_image.image_path(r["day"], portrait=r["channel"] == "instagram")
+        p = content_image.image_path(r["day"], portrait=r["channel"] in ("instagram", "instagram_pagi"))
         if not p.exists():  # Instagram memakai versi melebar bila versi tegak belum ada
             p = content_image.image_path(r["day"])
         if r["channel"] not in generator.IMAGE_CHANNELS or not p.exists():

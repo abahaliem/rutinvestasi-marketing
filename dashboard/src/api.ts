@@ -53,7 +53,7 @@ export const api = {
 
 // ---------- tipe data ----------
 export interface Page<T> { items: T[]; total: number; page: number; per_page: number }
-export type Channel = 'article' | 'x_thread' | 'tiktok' | 'threads' | 'threads_pagi' | 'threads_siang' | 'instagram' | 'facebook' | 'youtube' | 'video_siang' | 'instagram_siang' | 'facebook_siang'
+export type Channel = 'article' | 'x_thread' | 'tiktok' | 'threads' | 'threads_pagi' | 'threads_siang' | 'instagram' | 'facebook' | 'youtube' | 'instagram_pagi' | 'facebook_pagi' | 'video_siang' | 'instagram_siang' | 'facebook_siang'
 export type Platform = 'x' | 'tiktok' | 'threads' | 'instagram' | 'facebook' | 'youtube' | 'bluesky'
 export const VIDEO_CHANNELS: Channel[] = ['tiktok', 'instagram', 'facebook', 'youtube', 'video_siang', 'instagram_siang', 'facebook_siang']
 export type ContentStatus = 'draft' | 'approved' | 'blocked' | 'published' | 'failed' | 'rejected'
@@ -83,7 +83,7 @@ export interface Summary {
   replies_today: number
   reply_quota: number
   logins: Record<Platform, { connected: boolean; configured: boolean; username?: string; refreshable?: boolean }>
-  schedule: { generate_at: string; publish_at: string; article_publish_at: string; threads_extra_at: string[]; video_noon_at: string; auto_publish: boolean }
+  schedule: { generate_at: string; publish_at: string; article_publish_at: string; threads_extra_at: string[]; image_morning_at: string; video_noon_at: string; auto_publish: boolean }
 }
 
 export interface ChannelPerf {
@@ -107,6 +107,7 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   article: 'Artikel', x_thread: 'Thread X', tiktok: 'Video TikTok', threads: 'Threads malam',
   threads_pagi: 'Threads pagi', threads_siang: 'Threads siang',
   instagram: 'Post Instagram', facebook: 'Post Facebook', youtube: 'YouTube Shorts',
+  instagram_pagi: 'Instagram pagi', facebook_pagi: 'Facebook pagi',
   video_siang: 'Naskah video siang', instagram_siang: 'Instagram siang', facebook_siang: 'Facebook siang',
 }
 

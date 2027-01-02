@@ -8,9 +8,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .config import get_settings
-from .content.generator import (CHANNEL_PLATFORM, NOON_CHANNELS, NOON_SCRIPT, THREADS_CHANNELS, THREADS_EXTRA,
-                                VIDEO_CHANNELS, VIDEO_NOON, generate_daily, generate_threads_extra, threads_topic,
-                                video_caption)
+from .content.generator import (CHANNEL_PLATFORM, MORNING_CHANNELS, NOON_CHANNELS, NOON_SCRIPT,
+                                THREADS_CHANNELS, THREADS_EXTRA, VIDEO_CHANNELS, VIDEO_NOON, generate_daily,
+                                generate_threads_extra, threads_topic, video_caption)
 from .content.image import ensure_image, ensure_portrait, image_path, load_brief, public_url, render_image, save_brief
 from .db import DB
 from .notify import telegram
@@ -29,12 +29,14 @@ CHANNEL_LABEL = {
     "article": "Artikel", "x_thread": "Thread X", "tiktok": "Video TikTok", "threads": "Threads malam",
     "threads_pagi": "Threads pagi", "threads_siang": "Threads siang",
     "instagram": "Post Instagram", "facebook": "Post Facebook", "youtube": "YouTube Shorts",
+    "instagram_pagi": "Instagram pagi", "facebook_pagi": "Facebook pagi",
     "video_siang": "Naskah video siang", "instagram_siang": "Instagram siang", "facebook_siang": "Facebook siang",
 }
 
 
 ARTICLE_CHANNELS = frozenset({"article"})
-SOCIAL_CHANNELS = frozenset(CHANNEL_LABEL) - ARTICLE_CHANNELS - set(THREADS_EXTRA) - set(VIDEO_NOON)
+SOCIAL_CHANNELS = frozenset(CHANNEL_LABEL) - ARTICLE_CHANNELS - set(THREADS_EXTRA + MORNING_CHANNELS + VIDEO_NOON)
+MORNING_IMAGE_CHANNELS = frozenset(MORNING_CHANNELS)
 NOON_VIDEO_CHANNELS = frozenset(NOON_CHANNELS)
 
 
@@ -46,7 +48,8 @@ def publish_time(channel: str) -> str:
     """Jam terbit otomatis (WIB): artikel pagi, sosmed malam, Threads juga pagi dan siang."""
     s = get_settings()
     special = {"article": s.article_publish_at, "threads_pagi": s.threads_morning_at,
-               "threads_siang": s.threads_noon_at, **{ch: s.video_noon_at for ch in VIDEO_NOON}}
+               "threads_siang": s.threads_noon_at, **{ch: s.video_noon_at for ch in VIDEO_NOON},
+               **{ch: s.image_morning_at for ch in MORNING_CHANNELS}}
     return special.get(channel, s.content_publish_at)
 
 
@@ -76,7 +79,8 @@ def video_path(day: str, channel: str = "tiktok") -> Path:
 def run_generate(db: DB, day: date | None = None) -> None:
     day = day or today()
     now = datetime.now(get_settings().tz)
-    ids = generate_daily(db, day, noon=upcoming(NOON_SCRIPT, day, now))
+    ids = generate_daily(db, day, morning=upcoming(MORNING_CHANNELS[0], day, now),
+                         noon=upcoming(NOON_SCRIPT, day, now))
     slots = threads_slots(db, day, now)
     if slots:
         try:
@@ -102,7 +106,7 @@ def run_generate(db: DB, day: date | None = None) -> None:
             for portrait in (False, True):
                 image_path(day.isoformat(), portrait).unlink(missing_ok=True)
             save_brief(db, day.isoformat(), render_image(brief, image_path(day.isoformat())))
-            if any(r["channel"] == "instagram" for r in rows):
+            if any(r["channel"] in ("instagram", "instagram_pagi") for r in rows):
                 ensure_portrait(db, day.isoformat())
         except Exception:
             log.exception("render gambar gagal; konten terbit tanpa gambar")
@@ -187,18 +191,20 @@ def publish_one(db: DB, row) -> str:
         return ThreadsClient(db).post_thread(posts, image_url=image_url,
                                              alt=img["alt"] if img else "",
                                              topic_tag=threads_topic(row["topic"]))[0]
-    if ch in VIDEO_CHANNELS:
+    if ch in VIDEO_CHANNELS + MORNING_CHANNELS:
+        slot, ch = ch, ch.removesuffix("_pagi")
         if ch == "facebook":
             payload = {**payload, "caption": _with_article_link(db, day, payload["caption"])}
         if ch in ("facebook", "youtube"):  # link di caption Instagram tidak bisa diklik
-            payload = {**payload, "caption": tag_caption(payload["caption"], ch, day)}
+            payload = {**payload, "caption": tag_caption(payload["caption"], slot, day)}
         caption = video_caption(payload)
         path = None
         if ch == "youtube" or payload.get("format", "image") == "video":
             try:
                 path = ensure_video(db, day)
             except Exception:
-                if ch == "youtube":
+                morning = {r["channel"] for r in db.content_for_day(day, "published")}
+                if ch == "youtube" or f"{ch}_pagi" in morning:  # gambar yang sama sudah terbit pagi
                     raise
                 log.exception("video %s tidak tersedia; %s memakai gambar harian", day, ch)
         if path is None:
