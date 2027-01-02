@@ -45,8 +45,10 @@ def pick(theme: str, used: set[int]) -> int | None:
     return choice
 
 
-def fetch(theme: str, used: set[int]) -> tuple[Image.Image, str] | None:
-    """(foto, kredit), atau None supaya video memakai gradien brand. Pesan error tidak memuat API key."""
+def fetch(theme: str, used: set[int]) -> Image.Image | None:
+    """Foto latar, atau None supaya video memakai gradien brand. Lisensi Pixabay tidak mewajibkan kredit.
+
+    Pesan error tidak memuat API key."""
     key = get_settings().pixabay_api_key
     photo_id = pick(theme, used) if key else None
     if photo_id is None:
@@ -57,7 +59,7 @@ def fetch(theme: str, used: set[int]) -> tuple[Image.Image, str] | None:
         hit = r.json()["hits"][0]
         img = httpx.get(hit["largeImageURL"], timeout=60, follow_redirects=True)
         img.raise_for_status()
-        return Image.open(io.BytesIO(img.content)).convert("RGB"), f"Foto: {hit.get('user') or 'Pixabay'} / Pixabay"
+        return Image.open(io.BytesIO(img.content)).convert("RGB")
     except Exception as e:
         log.warning("foto latar %s gagal (%s); pakai gradien brand", photo_id, type(e).__name__)
         return None

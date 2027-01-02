@@ -80,3 +80,16 @@ def test_headline_stays_inside_profile_grid_crop(db, tmp_path, headline):
         image.ImageDraw.ImageDraw.text = old
     margin = (1080 - 1350 * 3 / 4) / 2
     assert drawn and all(x0 >= margin and x1 <= 1080 - margin and y < 1350 for x0, x1, y in drawn)
+
+
+@pytest.mark.parametrize("portrait", [False, True])
+def test_photo_credit_is_recorded_but_not_printed(monkeypatch, tmp_path, portrait):
+    photo = Image.new("RGB", (1300, 900), "gray")
+    out = []
+    for credit in ("Foto: A / Pixabay", "Foto: nama yang jauh lebih panjang / Pixabay"):
+        monkeypatch.setattr(image, "fetch_photo", lambda q, c=credit: (photo, c))
+        path = tmp_path / "g.jpg"
+        meta = image.render_image({"photo_query": "x", "headline": "Judul", "highlight": ""}, path, portrait=portrait)
+        assert meta["credit"] == credit  # tetap terlihat di dashboard
+        out.append(path.read_bytes())
+    assert out[0] == out[1]

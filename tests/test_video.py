@@ -57,7 +57,7 @@ def test_captions_follow_the_voice_and_keep_punctuation():
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="butuh ffmpeg")
 def test_render_cuts_silence_and_moves_background(tmp_path, monkeypatch):
-    async def fake_tts(text, voice, out):  # suara 1 detik + hening 2 detik, seperti ekor edge-tts
+    async def fake_tts(text, voice, out, style):  # suara 1 detik + hening 2 detik, seperti ekor edge-tts
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=1", "-af", "apad=pad_dur=2",
                         str(out)], check=True)
         return [(0.1, 1.0, text.split()[0])]
@@ -68,7 +68,7 @@ def test_render_cuts_silence_and_moves_background(tmp_path, monkeypatch):
         "font": lambda self, w: "tidak-ada.ttf"})())
     photo = Image.effect_noise((900, 1300), 90).convert("RGB")
     asked = []
-    monkeypatch.setattr(photos, "fetch", lambda theme, used: asked.append(theme) or (photo, "Foto: A / Pixabay"))
+    monkeypatch.setattr(photos, "fetch", lambda theme, used: asked.append(theme) or photo)
     out = render.render_video(_script(), tmp_path / "v.mp4")
     assert 2.0 < render._duration(out) < 3.6  # 2 adegan; tanpa pemotongan menjadi lebih dari 6 detik
     assert asked == ["waktu", "waktu"]

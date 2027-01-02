@@ -83,7 +83,7 @@ def test_instagram_publishes_daily_image(db, monkeypatch):
             return "media1"
 
     monkeypatch.setattr(pipeline, "InstagramClient", Fake)
-    monkeypatch.setattr(pipeline, "render_video", lambda *a: pytest.fail("video tidak boleh dirender"))
+    monkeypatch.setattr(pipeline, "render_day", lambda *a: pytest.fail("video tidak boleh dirender"))
     assert pipeline.publish_one(db, _row(db, "instagram", format="image")) == "media1"
     assert sent == {"url": image.public_url(db, DAY, portrait=True), "caption": "Catat dulu #investasi", "alt": "Uang di meja"}
 

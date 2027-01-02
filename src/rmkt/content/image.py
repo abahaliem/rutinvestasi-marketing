@@ -133,7 +133,9 @@ def _shade(w: int, h: int, color: tuple, portrait: bool) -> Image.Image:
 
 
 def render_image(brief: dict, out: Path, portrait: bool = False) -> dict:
-    """Render gambar dari brief {photo_query, headline, highlight, alt_text}. Mengembalikan brief + kredit."""
+    """Render gambar dari brief {photo_query, headline, highlight, alt_text}. Mengembalikan brief + kredit.
+
+    Kredit foto hanya untuk catatan di dashboard, tidak ditulis di gambar (lisensi Pixabay tidak mewajibkannya)."""
     w, h = PORTRAIT if portrait else LANDSCAPE
     pad = PORTRAIT_PAD if portrait else 72
     b = get_brand()
@@ -184,9 +186,6 @@ def render_image(brief: dict, out: Path, portrait: bool = False) -> dict:
         img.paste(logo, (pad, h - pad - logo.height + 8), logo)
         x += logo.width + 18
     d.text((x, h - pad - 30), site, font=small, fill=(255, 255, 255))
-    if credit:
-        tiny = _font(b.font("regular"), 18)
-        d.text((w - pad - d.textlength(credit, font=tiny), h - 40), credit, font=tiny, fill=(235, 235, 245))
 
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, "JPEG", quality=88, optimize=True)

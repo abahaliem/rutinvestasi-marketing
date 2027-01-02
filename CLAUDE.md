@@ -63,6 +63,10 @@ server; lihat README.md.
   Naskah video (`generator.check_channel`): narasi di atas 55 detik hanya memicu tulis ulang, nominal samar
   ("ratusan juta") menahan video. Teks mengikuti waktu kata dari edge-tts; foto latar hanya
   dari daftar yang sudah diperiksa (`video/photos.py`), AI cukup memilih temanya.
+  Selang-seling harian (`video/music.py`): satu hari suara orang, hari berikutnya musik + teks tanpa suara.
+  Suasana (`video/mood.py`) dipilih AI di naskah, menentukan lagu dan gaya suara. Lagu dari katalog
+  FreePD (`rmkt musik`, CC0). Video dan gambar tidak menampilkan kredit foto atau lagu atas permintaan pemilik, jadi
+  jangan memasukkan lagu yang mewajibkan kredit (mis. CC BY) atau tanpa lisensi bisnis. Suara putus: coba ulang, lalu pakai versi musik.
 - Satu gambar per hari (`src/rmkt/content/image.py`): foto Pixabay + kartu brand 1200x675, dipakai
   artikel, X, Threads, dan Facebook; Instagram memakai versi tegak 1080x1350 dari brief yang sama, karena
   grid profil (3:4) memotong judul di gambar melebar. Teks di gambar ikut diperiksa guardrails.

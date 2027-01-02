@@ -272,6 +272,7 @@ sudo systemctl start rmkt rmkt-dashboard
 | `rmkt status [--day ...]` | Lihat status konten |
 | `rmkt dashboard [--host --port]` | Jalankan dashboard web + API |
 | `rmkt brand` | Unduh dan cek aset brand |
+| `rmkt musik` | Unduh lagu latar video (FreePD, CC0 tanpa kredit) ke `data/music/` |
 | `rmkt video [--day ...]` | Render ulang video |
 | `rmkt scan mentions\|search` | Jalankan lead hunter sekali |
 
