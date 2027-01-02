@@ -62,6 +62,34 @@ def test_two_posts_from_one_ai_call_with_different_topics(db, monkeypatch):
     assert rows["threads_pagi"]["topic"] != rows["threads_siang"]["topic"]
 
 
+def test_both_slots_use_different_hot_news(db, monkeypatch):
+    from rmkt.content.news import NewsItem
+    from rmkt.content.trends import Trend
+    item = lambda n: NewsItem(title=f"berita {n}", summary="", link=f"https://a.id/{n}", source="CNBC")  # noqa: E731
+    monkeypatch.setattr(generator.trends, "fetch_trends", lambda: [Trend("t1", 9, [item(1)]), Trend("t2", 5, [item(2)])])
+    monkeypatch.setattr(generator.news, "fetch_news", lambda: [item(0), item(1), item(3)])
+    db.upsert_content(DAY.isoformat(), "article", "topik artikel", {"source_urls": ["https://a.id/0"]}, "approved", [])
+    offered = []
+
+    def choose(trends, market, used):
+        links = [n.link for t in trends for n in t.news] + [n.link for n in market]
+        offered.append(links)
+        return f"Pelajaran dari {links[0]}", "fakta", links[:1]
+    monkeypatch.setattr(generator.trends, "choose_topic", choose)
+    _ai(monkeypatch, BOTH)
+    rows = _rows(db, generator.generate_threads_extra(db, DAY))
+    assert offered == [["https://a.id/1", "https://a.id/2", "https://a.id/1", "https://a.id/3"],
+                       ["https://a.id/2", "https://a.id/3"]]
+    assert rows["threads_pagi"]["topic"].endswith("/1") and rows["threads_siang"]["topic"].endswith("/2")
+
+
+def test_morning_falls_back_to_calendar(db, monkeypatch):
+    monkeypatch.setattr(generator.trends, "choose_topic", lambda *a: None)
+    _ai(monkeypatch, BOTH)
+    rows = _rows(db, generator.generate_threads_extra(db, DAY))
+    assert rows["threads_pagi"]["topic"] in {t for _, t in topics.all_topics()}
+
+
 def test_noon_uses_hot_news_when_available(db, monkeypatch):
     seen = {}
 

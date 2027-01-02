@@ -739,15 +739,19 @@ def _extra_model(channels: Iterable[str]) -> type[BaseModel]:
 
 
 def _extra_topics(db: DB, day: date, channels: Iterable[str]) -> dict[str, tuple[str, str]]:
-    """Kanal -> (topik, fakta berita). Siang memakai berita hangat bila ada yang cocok."""
-    avoid = {r["topic"] for r in db.content_for_day(day.isoformat()) if r["channel"] not in THREADS_EXTRA}
+    """Kanal -> (topik, fakta berita). Berita hangat bila ada yang cocok, selain itu kalender topik.
+    Berita yang sudah dipakai hari itu tidak ditawarkan lagi, supaya satu peristiwa tidak dibahas dua kali."""
+    rows = [r for r in db.content_for_day(day.isoformat()) if r["channel"] not in THREADS_EXTRA]
+    avoid = {r["topic"] for r in rows}
+    taken = {u for r in rows for u in json.loads(r["payload"]).get("source_urls", [])}
+    hot, market = trends.fetch_trends(), news.fetch_news()
     out: dict[str, tuple[str, str]] = {}
     for ch in channels:
-        chosen = None
-        if ch == "threads_siang":
-            used = db.used_topics() | db.channel_topics(ch) | avoid
-            chosen = trends.choose_topic(trends.fetch_trends(), news.fetch_news(), used)
+        past = {t for c in THREADS_EXTRA for t in db.channel_topics(c)}
+        chosen = trends.choose_topic([t for t in hot if not taken & {n.link for n in t.news}],
+                                     [n for n in market if n.link not in taken], db.used_topics() | past | avoid)
         if chosen:
+            taken |= set(chosen[2])
             topic, facts = chosen[0], "\n".join(x for x in chosen[1].splitlines() if not x.startswith("Tautkan"))
         else:  # siang digeser dua minggu supaya tidak sama dengan topik pagi hari-hari berikutnya
             shift = 14 * THREADS_EXTRA.index(ch)

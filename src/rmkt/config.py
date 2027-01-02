@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     threads_morning_at: str = "07:30"
     threads_noon_at: str = "12:00"
 
+    # Laporan pengikut harian (Instagram + Facebook + Threads) ke Telegram terhadap target.
+    follower_report_at: str = "08:00"
+    follower_target: int = 1000
+    follower_target_date: str = "2027-02-02"
+
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
