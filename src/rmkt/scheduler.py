@@ -80,6 +80,8 @@ def main() -> None:
                       misfire_grace_time=3600, coalesce=True)
     sched.add_job(_safe(db, "backup", backup.run), CronTrigger(hour=3, minute=0), id="backup",
                   misfire_grace_time=6 * 3600, coalesce=True)
+    sched.add_job(_safe(db, "bersih_video", pipeline.clean_videos), CronTrigger(hour=3, minute=10), id="bersih_video",
+                  misfire_grace_time=6 * 3600, coalesce=True)
     sched.add_job(_safe(db, "publish_article", _publish, db, pipeline.ARTICLE_CHANNELS),
                   CronTrigger(hour=ah, minute=am), id="publish_article", misfire_grace_time=3600, coalesce=True)
     sched.add_job(_safe(db, "publish", _publish, db, pipeline.SOCIAL_CHANNELS),

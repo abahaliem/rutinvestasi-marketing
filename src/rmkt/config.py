@@ -92,6 +92,7 @@ class Settings(BaseSettings):
     # Dengan video aktif, Instagram dan Facebook mendapat dua video: jam ini (musik) dan malam (suara orang).
     video_enabled: bool = False
     video_noon_at: str = "12:00"
+    video_keep_days: int = 14  # video yang lebih tua dihapus tiap malam; platform menyimpan salinannya sendiri
     image_morning_at: str = "07:30"  # gambar harian di Instagram dan Facebook saat video aktif
     tts_voice: str = "id-ID-GadisNeural,id-ID-ArdiNeural"  # bergantian, dipisah koma
 
