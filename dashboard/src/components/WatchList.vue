@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { api, ask, errText, notify } from '../api'
+import { api, ask, errText, notify, type WatchIn } from '../api'
 import { usePaged } from '../paged'
 import Pagination from './Pagination.vue'
 
 interface Watch { id: number; platform: 'x' | 'threads' | 'youtube' | 'bluesky'; handle: string; label: string; active: number }
+
+defineProps<{ suggestions: WatchIn[] }>()
+const emit = defineEmits<{ change: [] }>()
 
 const items = ref<Watch[]>([])
 const { page, shown, perPage, go } = usePaged(() => items.value, 10)
@@ -23,25 +26,29 @@ const HINT: Record<string, string> = {
 async function load() {
   try { items.value = await api.get<Watch[]>('/watchlist') } catch (e) { notify(errText(e), true) }
 }
-async function add() {
+async function save(w: WatchIn) {
   busy.value = true
   try {
-    items.value = await api.post<Watch[]>('/watchlist', { platform: platform.value, handle: handle.value, label: label.value })
-    handle.value = ''
-    label.value = ''
+    items.value = await api.post<Watch[]>('/watchlist', w)
     notify('Akun ditambahkan ke pantauan')
+    emit('change')
+    return true
   } catch (e) {
     notify(errText(e), true)
+    return false
   } finally {
     busy.value = false
   }
+}
+async function add() {
+  if (await save({ platform: platform.value, handle: handle.value, label: label.value })) handle.value = label.value = ''
 }
 async function toggle(w: Watch) {
   try { items.value = await api.patch<Watch[]>(`/watchlist/${w.id}`, { active: !w.active }) } catch (e) { notify(errText(e), true) }
 }
 async function remove(w: Watch) {
   if (!(await ask({ title: `Hapus ${w.label || w.handle} dari pantauan?`, ok: 'Hapus', danger: true }))) return
-  try { items.value = await api.del<Watch[]>(`/watchlist/${w.id}`) } catch (e) { notify(errText(e), true) }
+  try { items.value = await api.del<Watch[]>(`/watchlist/${w.id}`); emit('change') } catch (e) { notify(errText(e), true) }
 }
 onMounted(load)
 </script>
@@ -51,8 +58,8 @@ onMounted(load)
     <div>
       <h2>Akun yang dipantau</h2>
       <p class="muted small">
-        Postingan baru dari akun ini dicek tiap 2 jam. Sistem menyiapkan satu komentar dari akun kita di
-        postingannya, dan draft balasan untuk komentar orang yang relevan. Semua menunggu persetujuanmu di bawah.
+        Dicek tiap 2 jam. Sistem menyiapkan draft komentar kita (paling banyak satu per akun per hari) dan draft
+        balasan untuk pertanyaan orang di sana. Semua menunggu persetujuanmu.
       </p>
     </div>
     <form class="row add" @submit.prevent="add">
@@ -66,6 +73,10 @@ onMounted(load)
       <input v-model="label" class="input w-label" placeholder="Nama (opsional)" aria-label="Nama tampilan" />
       <button class="btn primary" :disabled="busy || !handle.trim()">Tambah</button>
     </form>
+    <div v-if="suggestions.length" class="row">
+      <span class="muted small flat">Saran channel YouTube:</span>
+      <button v-for="w in suggestions" :key="w.handle" class="btn small" :disabled="busy" @click="save(w)">+ {{ w.label }}</button>
+    </div>
     <p v-if="!items.length" class="muted small">Belum ada akun. Tambahkan channel atau akun investasi yang ingin dipantau.</p>
     <ul v-else class="list">
       <li v-for="w in shown" :key="w.id" class="row" :class="{ off: !w.active }">
@@ -83,6 +94,7 @@ onMounted(load)
 
 <style scoped>
 .small { font-size: 12px; margin: 4px 0 0; }
+.flat { margin: 0; }
 .add { flex-wrap: wrap; }
 .w-auto { width: auto; }
 .grow { flex: 1; min-width: 200px; }

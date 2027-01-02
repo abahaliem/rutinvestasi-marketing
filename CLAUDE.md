@@ -94,7 +94,10 @@ server; lihat README.md.
   komentatornya selalu draft; dikirim hanya lewat persetujuan (per item atau "Kirim yang dipilih").
   Jangan tambahkan mode kirim otomatis.
 - Pencarian lead (`src/rmkt/leads/search.py`, X di `hunter.py`) hanya lewat API resmi: X search,
-  Threads keyword search, YouTube search + komentar, Instagram hashtag. Tanpa scraping. Facebook dan
+  Threads keyword search, YouTube search + komentar, Instagram hashtag. Tanpa scraping. Yang dicari: curhat soal
+  mencatat investasi dan pertanyaan dasar pemula (`search.is_candidate` lalu `hunter.score_post`). YouTube membaca
+  video yang komentarnya ramai. Draft yang melanggar guardrails tidak bisa dikirim (dashboard maupun Telegram) sebelum diedit.
+  Telegram paling banyak 3 lead per platform per putaran, sisanya diringkas. Facebook dan
   TikTok tidak didukung karena tidak ada API resmi.
 - Balasan otomatis hanya untuk orang yang me-mention/membalas akun kita atau berkomentar di postingan
   kita (`src/rmkt/leads/comments.py`): maks 3 balasan per orang per 24 jam, kuota harian per platform,

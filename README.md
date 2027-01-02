@@ -94,8 +94,8 @@ berlaku tanpa restart. Bisa juga diatur di `.env`, tidak harus Claude:
    Instagram harus akun profesional (Bisnis/Kreator) yang ditautkan ke Page. Selama app dalam mode
    Development, hanya akun yang punya peran di app yang bisa login; untuk produksi ajukan App Review.
 7. **YouTube** (opsional, console.cloud.google.com): aktifkan *YouTube Data API v3*, buat OAuth client
-   tipe *Web application* dengan redirect `<DASHBOARD_PUBLIC_URL>/oauth/youtube/callback`. **Sebelum project lolos audit API
-   YouTube, video unggahan API dikunci privat oleh YouTube**; default `YOUTUBE_PRIVACY_STATUS=public`
+   tipe *Web application* dengan redirect `<DASHBOARD_PUBLIC_URL>/oauth/youtube/callback`. Sejak 2 November 2026
+   video dari project yang belum diaudit tidak lagi dikunci privat; default `YOUTUBE_PRIVACY_STATUS=public`
    sehingga setelah lolos langsung publik.
 8. **API key AI** sesuai penyedia yang dipilih.
    **Opsional:** `PIXABAY_API_KEY` gratis dari https://pixabay.com/api/docs/ untuk foto di gambar konten.

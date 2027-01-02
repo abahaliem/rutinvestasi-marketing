@@ -70,7 +70,13 @@ export interface ContentDetail extends ContentRow {
 export interface Lead {
   id: number; platform: string; source_id: string; kind: 'mention' | 'search' | 'comment' | 'watch' | 'watch_post'; url: string
   author: string; text: string; score: number; reason: string; draft: string; status: string
-  reply_id: string | null; created_at: string
+  issues: string[]; reply_id: string | null; created_at: string
+}
+
+export interface WatchIn { platform: string; handle: string; label: string }
+export interface LeadOverview {
+  sources: { platform: string; state: 'active' | 'login' | 'off'; note: string }[]
+  suggestions: WatchIn[]; counts: Record<string, number>; last_search: string | null
 }
 
 export interface Summary {
